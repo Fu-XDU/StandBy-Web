@@ -7,21 +7,6 @@
       :active="active"
       contained
     />
-
-    <div class="weather-clock-inner" :style="{ opacity: displayOpacity(brightness) }">
-      <div v-if="digits.length > 0" class="weather-time">
-        <span class="weather-digit">{{ digits[0] }}</span>
-        <span class="weather-digit">{{ digits[1] }}</span>
-        <span class="weather-colon" :style="{ opacity: displayOpacity(colonOpacity) }">:</span>
-        <span class="weather-digit">{{ digits[2] }}</span>
-        <span class="weather-digit">{{ digits[3] }}</span>
-      </div>
-      <div class="weather-meta">
-        <span class="weather-date">{{ dateText }}</span>
-        <span class="weather-sep">·</span>
-        <span class="weather-cond">{{ conditionLabel }}</span>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -42,13 +27,12 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
-import { clockNow } from '@/composables/useTime'
 import { isConditionKey } from './conditions'
 import type { ConditionKey } from './types'
 
-const props = defineProps<{
+defineProps<{
   digits: string[]
   displayOpacity: (opacity: number) => number
   colonOpacity: number
@@ -64,35 +48,12 @@ function resolveCondition(): ConditionKey {
 
 const condition = resolveCondition()
 
-const CONDITION_LABELS: Record<ConditionKey, string> = {
-  rain: '小雨',
-  heavyRain: '大雨',
-  snow: '小雪',
-}
-
-const conditionLabel = CONDITION_LABELS[condition]
-
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
-
-const now = ref(clockNow())
-let clockTimer: number | undefined
-
-const updateNow = () => {
-  now.value = clockNow()
-}
-
-const dateText = computed(() => {
-  const d = now.value
-  return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAYS[d.getDay()]}`
-})
-
-// 只有样式单元格滑动到视口内时才运行 WebGL，其它时钟类型激活时自动暂停
+// 只有样式单元格滑动到视口内时才运行 WebGL，其它时钟样式激活时自动暂停
 const rootEl = ref<HTMLElement | null>(null)
 const active = ref(false)
 let observer: IntersectionObserver | null = null
 
 onMounted(() => {
-  clockTimer = window.setInterval(updateNow, 30_000)
   if (!rootEl.value) return
   if (typeof IntersectionObserver === 'undefined') {
     active.value = true
@@ -108,7 +69,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (clockTimer !== undefined) clearInterval(clockTimer)
   observer?.disconnect()
   observer = null
 })
@@ -120,67 +80,5 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.weather-clock-inner {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-bottom: 6vh;
-  color: #fff;
-  text-shadow: 0 2px 24px rgba(10, 20, 32, 0.35);
-  user-select: none;
-}
-
-.weather-time {
-  display: flex;
-  align-items: center;
-  font-family: 'SF-Pro-Rounded-Black', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
-  font-size: 24vw;
-  line-height: 1;
-  letter-spacing: -0.8vw;
-  font-variant-numeric: tabular-nums;
-}
-
-.weather-digit {
-  display: inline-block;
-}
-
-.weather-colon {
-  display: inline-block;
-  margin: 0 0.6vw 0 0.2vw;
-  font-size: 0.72em;
-  transform: translateY(-0.04em);
-}
-
-.weather-meta {
-  display: flex;
-  align-items: center;
-  gap: 1.6vw;
-  margin-top: 2.4vw;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-  font-size: 5vw;
-  font-weight: 500;
-  letter-spacing: 0.08vw;
-  white-space: nowrap;
-}
-
-.weather-date {
-  opacity: 0.92;
-}
-
-.weather-sep {
-  opacity: 0.6;
-}
-
-.weather-cond {
-  color: var(--color-1);
-  color: color-mix(in srgb, var(--color-1) 55%, white);
-  font-weight: 600;
 }
 </style>
