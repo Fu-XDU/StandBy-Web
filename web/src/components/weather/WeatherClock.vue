@@ -7,6 +7,20 @@
       :active="active"
       contained
     />
+
+    <!-- 开发用：切换天气场景（仅 DEV 显示） -->
+    <div v-if="isDev" class="weather-dev-switch">
+      <button
+        v-for="k in CONDITION_KEYS"
+        :key="k"
+        type="button"
+        :class="{ on: k === condition }"
+        @pointerdown.stop
+        @click.stop="selectCondition(k)"
+      >
+        {{ CONDITION_LABELS[k] }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -29,7 +43,7 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
-import { isConditionKey } from './conditions'
+import { CONDITION_KEYS, isConditionKey } from './conditions'
 import type { ConditionKey } from './types'
 
 defineProps<{
@@ -41,12 +55,27 @@ defineProps<{
 }>()
 
 // 暂时没有真实天气数据源：默认雨天，可用 ?weather=rain|heavyRain|snow 预览三种场景
+const CONDITION_LABELS: Record<ConditionKey, string> = {
+  rain: '雨',
+  heavyRain: '暴雨',
+  snow: '雪',
+}
+
+const isDev = import.meta.env.DEV
+
 function resolveCondition(): ConditionKey {
   const raw = new URLSearchParams(window.location.search).get('weather')
   return raw !== null && isConditionKey(raw) ? raw : 'rain'
 }
 
-const condition = resolveCondition()
+const condition = ref<ConditionKey>(resolveCondition())
+
+function selectCondition(k: ConditionKey): void {
+  condition.value = k
+  const url = new URL(window.location.href)
+  url.searchParams.set('weather', k)
+  history.replaceState(null, '', url)
+}
 
 // 只有样式单元格滑动到视口内时才运行 WebGL，其它时钟样式激活时自动暂停
 const rootEl = ref<HTMLElement | null>(null)
@@ -80,5 +109,37 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+
+.weather-dev-switch {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(16, 24, 34, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.weather-dev-switch button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 7px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.weather-dev-switch button.on {
+  background: rgba(255, 255, 255, 0.92);
+  color: #1c2733;
+  font-weight: 600;
 }
 </style>
