@@ -2,24 +2,54 @@
   <div ref="rootEl" class="weather-clock">
     <WeatherBackground
       :condition="condition"
-      :cover="1"
-      :cloud-shift="0"
+      :cover="coverPct / 100"
+      :cloud-shift="cloudShift"
       :active="active"
       contained
     />
 
-    <!-- 开发用：切换天气场景（仅 DEV 显示） -->
-    <div v-if="isDev" class="weather-dev-switch">
-      <button
-        v-for="k in CONDITION_KEYS"
-        :key="k"
-        type="button"
-        :class="{ on: k === condition }"
-        @pointerdown.stop
-        @click.stop="selectCondition(k)"
-      >
-        {{ CONDITION_LABELS[k] }}
-      </button>
+    <!-- 开发用：切换天气场景与云层参数（仅 DEV 显示） -->
+    <div v-if="isDev" class="weather-dev-panel">
+      <div class="weather-dev-switch">
+        <button
+          v-for="k in CONDITION_KEYS"
+          :key="k"
+          type="button"
+          :class="{ on: k === condition }"
+          @pointerdown.stop
+          @click.stop="selectCondition(k)"
+        >
+          {{ CONDITION_LABELS[k] }}
+        </button>
+      </div>
+      <label class="weather-dev-row">
+        <span class="lbl">云量</span>
+        <input
+          v-model.number="coverPct"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          aria-label="云量"
+          @pointerdown.stop
+          @change="syncUrl"
+        />
+        <span class="val">{{ coverPct }}%</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">云高</span>
+        <input
+          v-model.number="heightPct"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          aria-label="云层高度"
+          @pointerdown.stop
+          @change="syncUrl"
+        />
+        <span class="val">{{ heightPct }}%</span>
+      </label>
     </div>
   </div>
 </template>
@@ -41,7 +71,7 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
 import { CONDITION_KEYS, isConditionKey } from './conditions'
 import type { ConditionKey } from './types'
@@ -68,13 +98,37 @@ function resolveCondition(): ConditionKey {
   return raw !== null && isConditionKey(raw) ? raw : 'rain'
 }
 
+function resolvePercent(key: string, fallback: number): number {
+  const raw = new URLSearchParams(window.location.search).get(key)
+  const n = raw === null ? NaN : Number(raw)
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : fallback
+}
+
 const condition = ref<ConditionKey>(resolveCondition())
+
+// 云量 0..100、云高 0..100（50 = 默认位置），与 WeatherDemo 一致；满量程对应 ±320 设计单位平移
+const CLOUD_SHIFT_MAX = 320
+
+const coverPct = ref(resolvePercent('cover', 100))
+const heightPct = ref(resolvePercent('height', 50))
+const cloudShift = computed(() => ((50 - heightPct.value) / 50) * CLOUD_SHIFT_MAX)
+
+function syncUrl(): void {
+  const url = new URL(window.location.href)
+  url.searchParams.set('weather', condition.value)
+  if (coverPct.value !== 100) url.searchParams.set('cover', String(coverPct.value))
+  else url.searchParams.delete('cover')
+  if (heightPct.value !== 50) url.searchParams.set('height', String(heightPct.value))
+  else url.searchParams.delete('height')
+  history.replaceState(null, '', url)
+}
 
 function selectCondition(k: ConditionKey): void {
   condition.value = k
-  const url = new URL(window.location.href)
-  url.searchParams.set('weather', k)
-  history.replaceState(null, '', url)
+  // 切换场景时云量/云高回到默认值
+  coverPct.value = 100
+  heightPct.value = 50
+  syncUrl()
 }
 
 // 只有样式单元格滑动到视口内时才运行 WebGL，其它时钟样式激活时自动暂停
@@ -111,18 +165,25 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.weather-dev-switch {
+.weather-dev-panel {
   position: absolute;
   right: 14px;
   top: 14px;
   z-index: 2;
   display: flex;
-  gap: 4px;
-  padding: 4px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 8px;
   border-radius: 12px;
   background: rgba(16, 24, 34, 0.42);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  color: #fff;
+}
+
+.weather-dev-switch {
+  display: flex;
+  gap: 4px;
 }
 
 .weather-dev-switch button {
@@ -141,5 +202,32 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.92);
   color: #1c2733;
   font-weight: 600;
+}
+
+.weather-dev-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.weather-dev-row .lbl {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.weather-dev-row input[type='range'] {
+  width: 110px;
+  margin: 0;
+  accent-color: #fff;
+  cursor: pointer;
+}
+
+.weather-dev-row .val {
+  width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
 }
 </style>
