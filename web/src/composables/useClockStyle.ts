@@ -31,11 +31,6 @@ export const CLOCK_TYPES: ClockTypeDef[] = [
       { id: 'numerical', component: markRaw(Numerical), colors: numericalColors, nightModeColors: numericalNightModeColors },
       { id: 'analog', component: markRaw(Analog), colors: analogColors, nightModeColors: analogNightModeColors },
       { id: 'world', component: markRaw(World), colors: worldColors, nightModeColors: worldNightModeColors },
-    ],
-  },
-  {
-    id: 'weather',
-    styles: [
       { id: 'weather', component: markRaw(WeatherClock), colors: weatherColors, nightModeColors: weatherNightModeColors },
     ],
   },
