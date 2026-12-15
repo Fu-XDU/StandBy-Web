@@ -3,13 +3,20 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { WeatherRenderer } from './WeatherRenderer'
 import type { ConditionKey, FrameStats } from './types'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   condition: ConditionKey
   /** 云量 0..1（0 = 无云，1 = 满天） */
   cover: number
   /** 云层纵向偏移（设计单位，负值向上） */
   cloudShift: number
-}>()
+  /** 是否运行渲染循环（不可见时可传 false 省电） */
+  active?: boolean
+  /** 是否相对父容器定位（嵌入时钟单元格时用 absolute，而不是全屏 fixed） */
+  contained?: boolean
+}>(), {
+  active: true,
+  contained: false,
+})
 
 const emit = defineEmits<{
   stats: [s: FrameStats]
@@ -21,6 +28,13 @@ const error = ref('')
 let renderer: WeatherRenderer | null = null
 let ro: ResizeObserver | null = null
 let destroyed = false
+let ready = false
+
+function syncRun(): void {
+  if (!renderer || !ready || destroyed) return
+  if (props.active) renderer.start()
+  else renderer.stop()
+}
 
 function applySize(el: HTMLCanvasElement): void {
   if (!renderer) return
@@ -53,7 +67,8 @@ onMounted(async () => {
     renderer.setCondition(props.condition)
     renderer.setCloudCover(props.cover)
     renderer.setCloudShift(props.cloudShift)
-    renderer.start()
+    ready = true
+    syncRun()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }
@@ -84,6 +99,11 @@ watch(
   },
 )
 
+watch(
+  () => props.active,
+  () => syncRun(),
+)
+
 onBeforeUnmount(() => {
   destroyed = true
   window.removeEventListener('resize', onWindowResize)
@@ -95,8 +115,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <canvas ref="canvasEl" class="weather-canvas" aria-hidden="true"></canvas>
-  <div v-if="error" class="weather-err">{{ error }}</div>
+  <canvas ref="canvasEl" class="weather-canvas" :class="{ contained }" aria-hidden="true"></canvas>
+  <div v-if="error" class="weather-err" :class="{ contained }">{{ error }}</div>
 </template>
 
 <style scoped>
@@ -106,6 +126,10 @@ onBeforeUnmount(() => {
   display: block;
   width: 100%;
   height: 100%;
+}
+.weather-canvas.contained,
+.weather-err.contained {
+  position: absolute;
 }
 .weather-err {
   position: fixed;
