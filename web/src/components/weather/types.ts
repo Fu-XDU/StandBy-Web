@@ -21,13 +21,31 @@ export type SceneKey =
 export type TimeOfDay = 'day' | 'night'
 
 /** 粒子贴图键 */
-export type SpriteKey = 'drop' | 'snow' | 'hail' | 'debris'
+export type SpriteKey = 'rain' | 'snow' | 'snowBig' | 'snowStreak' | 'hail' | 'debris' | 'star'
+
+/** 粒子贴图元数据：w/h 为单帧自然尺寸（设计单位）；多帧用 cols/rows/frames/fps 描述序列帧 */
+export interface SpriteMeta {
+  src: string
+  w: number
+  h: number
+  /** 序列帧列数（默认 1） */
+  cols?: number
+  /** 序列帧行数（默认 1） */
+  rows?: number
+  /** 帧数（默认 cols × rows） */
+  frames?: number
+  /** 播放帧率（默认 0 = 静态） */
+  fps?: number
+}
 
 /** 平铺纹理键（雨纹用 caml 原版，雨滴/雪点来自 Mica Raindrop-Tile / Snow-Tile） */
 export type TileTextureKey = 'rain' | 'drops' | 'snowtile'
 
-/** Mica 整幅云带贴图键（雷暴主云层） */
-export type BackdropKey = 'stormDay' | 'stormNight'
+/** Mica 整幅云带贴图键（雷暴散云 / 主云带） */
+export type BackdropKey = 'stormScatteredDay' | 'stormScatteredNight' | 'stormDay' | 'stormNight'
+
+/** 背景辉光贴图键（Mica Background-Glow） */
+export type GlowTextureKey = 'glowDay' | 'glowNight' | 'glowNightFlurries' | 'glowNightSnow'
 
 /** 流星参数（晴朗夜晚偶发） */
 export interface MeteorSpec {
@@ -79,6 +97,10 @@ export interface SkySpec {
   flare?: number
   /** 夜晚流星 */
   meteor?: MeteorSpec
+  /** 背景辉光（Mica Background-Glow，整屏柔光，画在天空之后） */
+  bgGlow?: { tex: GlowTextureKey; opacity: number }
+  /** 彩虹透明度 0..1（Mica Rainbow 拼接图，画在云层之后） */
+  rainbow?: number
 }
 
 export interface TileSpec {
@@ -107,6 +129,8 @@ export interface BackdropSpec {
   /** 水平漂移速度（设计单位/秒） */
   speed: number
   opacity: number
+  /** 纵向淡入/淡出区间：top 0..1 从透明到不透明，bottom 从该处开始淡出到 1（默认 0.07 / 0.32） */
+  fade?: { top?: number; bottom?: number }
 }
 
 /**
@@ -136,7 +160,7 @@ export interface KeyframesSpec {
 
 export interface CellSpec {
   name: string
-  /** 粒子贴图；不填默认 drop。雨夹雪等混合场景给不同 cell 指定不同贴图 */
+  /** 粒子贴图；不填默认 rain。雨夹雪/雪等混合场景给不同 cell 指定不同贴图 */
   sprite?: SpriteKey
   /** 单个 cell 的出生率（个 / 秒） */
   birthRate: number
@@ -197,6 +221,8 @@ export interface LightningSpec {
   strength?: number
   /** 闪电光束（Bolt-and-Halo）强度，0 不显示，默认 0 */
   bolt?: number
+  /** 远处散云闪光（Scattered-Flash）强度，0 不显示，默认 0 */
+  scatter?: number
 }
 
 /** 一种天气场景在某个昼夜形态下的全部渲染参数 */
@@ -210,8 +236,8 @@ export interface WeatherVariant {
   particleTint?: string
   /** 雷暴闪光（有则随机触发） */
   lightning?: LightningSpec
-  /** Mica 云带背景（雷暴主云层） */
-  backdrop?: BackdropSpec
+  /** Mica 雷暴云带背景（按数组顺序从后往前叠：先散云再主云带） */
+  backdrops?: BackdropSpec[]
   /** Mica 雷暴闪烁层 */
   flicker?: FlickerSpec
 }

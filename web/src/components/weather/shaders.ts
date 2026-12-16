@@ -82,7 +82,7 @@ void main(){
   if (u_veil.a > 0.0) c = mix(c, u_veil.rgb, u_veil.a);
 
   // 闪电
-  c += vec3(0.52, 0.60, 0.78) * u_flash;
+  c += vec3(0.13, 0.16, 0.23) * u_flash;
 
   c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;           // 抖动防色带
   o = vec4(c, 1.0);
@@ -167,6 +167,7 @@ in vec2 v_uv;
 uniform vec2  u_vp;        // css 视口宽高
 uniform vec3  u_map;       // S, OX, OY
 uniform vec4  u_rect;      // top, height, period, offset(0..1)
+uniform vec2  u_fade;      // topFade, bottomFadeStart
 uniform float u_opacity;
 uniform sampler2D u_tex;
 out vec4 o;
@@ -178,8 +179,29 @@ void main(){
   float u = w.x / u_rect.z + u_rect.w;
   vec4 t = texture(u_tex, vec2(u, v));
   // 顶部柔入、下半段渐隐，避免云带下沿出现硬边
-  float fade = smoothstep(0.0, 0.07, v) * (1.0 - smoothstep(0.32, 1.0, v));
+  float fade = smoothstep(0.0, max(u_fade.x, 1e-4), v) * (1.0 - smoothstep(u_fade.y, 1.0, v));
   o = vec4(t.rgb, t.a * u_opacity * fade);
+}`
+
+/**
+ * 矩形贴图（彩虹等）：按设计坐标矩形 [x, y, w, h]（y 从顶部向下）映射，矩形外透明。
+ */
+export const FS_RECT = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform vec2  u_vp;        // css 视口宽高
+uniform vec3  u_map;       // S, OX, OY
+uniform vec4  u_rect;      // x, y, w, h（设计单位，y 向下）
+uniform float u_opacity;
+uniform sampler2D u_tex;
+out vec4 o;
+void main(){
+  vec2 screen = vec2(v_uv.x * u_vp.x, (1.0 - v_uv.y) * u_vp.y);
+  vec2 w = vec2((screen.x - u_map.y) / u_map.x, (screen.y - u_map.z) / u_map.x);
+  vec2 uv = (w - u_rect.xy) / u_rect.zw;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { o = vec4(0.0); return; }
+  vec4 t = texture(u_tex, uv);
+  o = vec4(t.rgb, t.a * u_opacity);
 }`
 
 /**
@@ -205,21 +227,33 @@ void main(){
   o = vec4(t.rgb * t.a * u_gain, 1.0);
 }`
 
-/** 粒子：instanced quad，位置/缩放/透明度来自实例属性 a_inst */
+/** 粒子/精灵：instanced quad；支持序列帧（u_sheet = cols, rows, frames, fps，每帧按实例位置错开相位） */
 export const VS_PART = `#version 300 es
 precision highp float;
 layout(location=0) in vec2 a_corner;   // 0..1 四角
 layout(location=1) in vec4 a_inst;     // x, y, scale, alpha
 uniform vec4  u_xf;                    // S, OX, VW, VH （css px）
 uniform float u_oy;
-uniform vec2  u_sprite;                // 贴图自然尺寸（设计单位）
+uniform vec2  u_sprite;                // 单帧贴图自然尺寸（设计单位）
+uniform vec4  u_sheet;                 // cols, rows, frames, fps
+uniform float u_time;
 out vec2 v_uv; out float v_a;
 void main(){
   vec2 pos = a_inst.xy + (a_corner - 0.5) * u_sprite * a_inst.z;
   vec2 dev = pos * u_xf.x + vec2(u_xf.y, u_oy);
   vec2 clip = vec2(dev.x / u_xf.z * 2.0 - 1.0, 1.0 - dev.y / u_xf.w * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
-  v_uv = a_corner; v_a = a_inst.w;
+  float cols = max(u_sheet.x, 1.0);
+  float rows = max(u_sheet.y, 1.0);
+  float frames = max(u_sheet.z, 1.0);
+  float frame = 0.0;
+  if (frames > 1.5 && u_sheet.w > 0.0) {
+    float h = fract(sin(dot(a_inst.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    frame = floor(mod(h * frames + u_time * u_sheet.w, frames));
+  }
+  vec2 cell = vec2(mod(frame, cols), floor(frame / cols));
+  v_uv = (a_corner + cell) / vec2(cols, rows);
+  v_a = a_inst.w;
 }`
 
 export const FS_PART = `#version 300 es

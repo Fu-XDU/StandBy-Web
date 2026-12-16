@@ -2,12 +2,15 @@ import {
   BACKDROPS,
   CLOUD_TEXTURES,
   FLICKERS,
+  GLOWS,
   SPRITES,
   TILE_TEXTURES,
   boltSrc,
   lensFlareSrc,
   meteorSrc,
   moonSrc,
+  rainbowSrc,
+  scatteredFlashSrc,
   sunRaysSrc,
 } from './assets'
 import { BASE_SCALE, CLOUD_HEIGHT, CLOUD_TOP, DH, DW, SCENES } from './conditions'
@@ -17,6 +20,7 @@ import {
   FS_GLOW,
   FS_OVERLAY,
   FS_PART,
+  FS_RECT,
   FS_SKY,
   FS_TILE,
   VS_FULL,
@@ -27,9 +31,11 @@ import type {
   CloudTextureKey,
   FadeSpec,
   FrameStats,
+  GlowTextureKey,
   KeyframesSpec,
   SceneKey,
   SpriteKey,
+  SpriteMeta,
   TimeOfDay,
   TileTextureKey,
   WeatherVariant,
@@ -48,7 +54,10 @@ interface Particle {
 
 /** 实例池上限：宽屏 + heavyRain 时粒子总数可达 1 万以上 */
 const MAX_INST = 24576
+/** 星星精灵数量上限 */
+const MAX_STARS = 192
 const STATS_INTERVAL = 0.2
+const STATIC_META: SpriteMeta = { src: '', w: 1, h: 1 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const mod1 = (v: number) => {
@@ -159,6 +168,7 @@ export class WeatherRenderer {
   private readonly pOverlay: WebGLProgram
   private readonly pBackdrop: WebGLProgram
   private readonly pGlow: WebGLProgram
+  private readonly pRect: WebGLProgram
 
   private readonly uSky: {
     stops: WebGLUniformLocation | null
@@ -187,6 +197,8 @@ export class WeatherRenderer {
     sprite: WebGLUniformLocation | null
     tint: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
+    sheet: WebGLUniformLocation | null
+    time: WebGLUniformLocation | null
   }
   private readonly uCloud: {
     vp: WebGLUniformLocation | null
@@ -207,6 +219,14 @@ export class WeatherRenderer {
     vp: WebGLUniformLocation | null
     map: WebGLUniformLocation | null
     rect: WebGLUniformLocation | null
+    fade: WebGLUniformLocation | null
+    opacity: WebGLUniformLocation | null
+    tex: WebGLUniformLocation | null
+  }
+  private readonly uRect: {
+    vp: WebGLUniformLocation | null
+    map: WebGLUniformLocation | null
+    rect: WebGLUniformLocation | null
     opacity: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
@@ -222,6 +242,10 @@ export class WeatherRenderer {
   private readonly instBuf: WebGLBuffer | null
   private readonly skyStopsBuf = new Float32Array(6 * 4)
   private readonly moonInst = new Float32Array(4)
+  /** 星星基础数据（x, y, scale, alpha），以及每帧写入的强度缓冲 */
+  private readonly starBase = new Float32Array(MAX_STARS * 4)
+  private readonly starBuf = new Float32Array(MAX_STARS * 4)
+  private starCount = 0
 
   private tex: {
     tiles: Record<TileTextureKey, WebGLTexture>
@@ -230,6 +254,9 @@ export class WeatherRenderer {
     meteor: WebGLTexture
     flare: WebGLTexture
     bolt: WebGLTexture
+    rainbow: WebGLTexture
+    scatteredFlash: WebGLTexture
+    glows: Record<GlowTextureKey, WebGLTexture>
     backdrops: Record<BackdropKey, WebGLTexture>
     flickers: Record<'day' | 'night', WebGLTexture[]>
     of: Record<SpriteKey, WebGLTexture>
@@ -256,6 +283,7 @@ export class WeatherRenderer {
   private flickerT = 0
   private flickerCx = 0.5
   private bolts: { x: number; y: number; size: number }[] = []
+  private scatterFlashes: { x: number; y: number; size: number }[] = []
   /** 流星（屏幕归一化 x、y 与设计单位速度） */
   private meteor: { x: number; y: number; vx: number; vy: number; age: number; life: number } | null = null
   private meteorTimer = 0
@@ -330,6 +358,8 @@ export class WeatherRenderer {
       sprite: loc(this.pPart, 'u_sprite'),
       tint: loc(this.pPart, 'u_tint'),
       tex: loc(this.pPart, 'u_tex'),
+      sheet: loc(this.pPart, 'u_sheet'),
+      time: loc(this.pPart, 'u_time'),
     }
 
     this.pCloud = linkProgram(gl, VS_FULL, FS_CLOUD_FIELD)
@@ -356,6 +386,7 @@ export class WeatherRenderer {
       vp: loc(this.pBackdrop, 'u_vp'),
       map: loc(this.pBackdrop, 'u_map'),
       rect: loc(this.pBackdrop, 'u_rect'),
+      fade: loc(this.pBackdrop, 'u_fade'),
       opacity: loc(this.pBackdrop, 'u_opacity'),
       tex: loc(this.pBackdrop, 'u_tex'),
     }
@@ -366,6 +397,15 @@ export class WeatherRenderer {
       rot: loc(this.pGlow, 'u_rot'),
       gain: loc(this.pGlow, 'u_gain'),
       tex: loc(this.pGlow, 'u_tex'),
+    }
+
+    this.pRect = linkProgram(gl, VS_FULL, FS_RECT)
+    this.uRect = {
+      vp: loc(this.pRect, 'u_vp'),
+      map: loc(this.pRect, 'u_map'),
+      rect: loc(this.pRect, 'u_rect'),
+      opacity: loc(this.pRect, 'u_opacity'),
+      tex: loc(this.pRect, 'u_tex'),
     }
 
     // 粒子 VAO：角点 + 实例数据
@@ -403,8 +443,9 @@ export class WeatherRenderer {
       CloudTextureKey,
       { src: string; w: number; h: number },
     ][]
-    const spriteEntries = Object.entries(SPRITES) as [
-      SpriteKey,
+    const spriteEntries = Object.entries(SPRITES) as [SpriteKey, SpriteMeta][]
+    const glowEntries = Object.entries(GLOWS) as [
+      GlowTextureKey,
       { src: string; w: number; h: number },
     ][]
     const clamp = [gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE] as const
@@ -415,9 +456,12 @@ export class WeatherRenderer {
       meteor,
       flare,
       bolt,
+      rainbow,
+      scatteredFlash,
       spriteList,
       cloudList,
       backdropList,
+      glowList,
       flickerDayList,
       flickerNightList,
     ] = await Promise.all([
@@ -427,16 +471,26 @@ export class WeatherRenderer {
       loadTexture(gl, meteorSrc, ...clamp),
       loadTexture(gl, lensFlareSrc, ...clamp),
       loadTexture(gl, boltSrc, ...clamp),
+      loadTexture(gl, rainbowSrc, ...clamp),
+      loadTexture(gl, scatteredFlashSrc, ...clamp),
       Promise.all(spriteEntries.map(([, meta]) => loadTexture(gl, meta.src, ...clamp))),
       Promise.all(
         cloudEntries.map(([, meta]) => loadTexture(gl, meta.src, gl.REPEAT, gl.CLAMP_TO_EDGE)),
       ),
       Promise.all(backdropEntries.map(([, meta]) => loadTexture(gl, meta.src))),
+      Promise.all(glowEntries.map(([, meta]) => loadTexture(gl, meta.src, ...clamp))),
       Promise.all(FLICKERS.day.map((src) => loadTexture(gl, src, ...clamp))),
       Promise.all(FLICKERS.night.map((src) => loadTexture(gl, src, ...clamp))),
     ])
-    const allTiles = [...tileList, moon, rays, meteor, flare, bolt]
-    const allMisc = [...spriteList, ...cloudList, ...backdropList, ...flickerDayList, ...flickerNightList]
+    const allTiles = [...tileList, moon, rays, meteor, flare, bolt, rainbow, scatteredFlash]
+    const allMisc = [
+      ...spriteList,
+      ...cloudList,
+      ...backdropList,
+      ...glowList,
+      ...flickerDayList,
+      ...flickerNightList,
+    ]
     if (this.destroyed) {
       for (const t of [...allTiles, ...allMisc]) gl.deleteTexture(t)
       return
@@ -457,6 +511,10 @@ export class WeatherRenderer {
     backdropEntries.forEach(([key], i) => {
       backdrops[key] = backdropList[i]!
     })
+    const glows = {} as Record<GlowTextureKey, WebGLTexture>
+    glowEntries.forEach(([key], i) => {
+      glows[key] = glowList[i]!
+    })
     this.tex = {
       tiles,
       moon,
@@ -464,6 +522,9 @@ export class WeatherRenderer {
       meteor,
       flare,
       bolt,
+      rainbow,
+      scatteredFlash,
+      glows,
       backdrops,
       flickers: { day: flickerDayList, night: flickerNightList },
       of,
@@ -550,6 +611,9 @@ export class WeatherRenderer {
       gl.deleteTexture(this.tex.meteor)
       gl.deleteTexture(this.tex.flare)
       gl.deleteTexture(this.tex.bolt)
+      gl.deleteTexture(this.tex.rainbow)
+      gl.deleteTexture(this.tex.scatteredFlash)
+      for (const t of Object.values(this.tex.glows)) gl.deleteTexture(t)
       for (const t of Object.values(this.tex.backdrops)) gl.deleteTexture(t)
       for (const t of [...this.tex.flickers.day, ...this.tex.flickers.night]) gl.deleteTexture(t)
       for (const t of Object.values(this.tex.of)) gl.deleteTexture(t)
@@ -566,6 +630,7 @@ export class WeatherRenderer {
     gl.deleteProgram(this.pOverlay)
     gl.deleteProgram(this.pBackdrop)
     gl.deleteProgram(this.pGlow)
+    gl.deleteProgram(this.pRect)
     gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
@@ -585,13 +650,15 @@ export class WeatherRenderer {
     const cells = this.cond.emitter.cells
     this.pools = cells.map(() => [])
     this.acc = cells.map(() => 0)
-    this.cellSprites = cells.map((c) => c.sprite ?? 'drop')
+    this.cellSprites = cells.map((c) => c.sprite ?? 'rain')
     this.batches.clear()
     this.simT = 0
     this.flash = 0
     this.flickerT = 0
     this.bolts = []
+    this.scatterFlashes = []
     this.meteor = null
+    this.buildStars()
     const l = this.cond.lightning
     this.flashTimer = l ? (l.minGap ?? 3) * (0.4 + Math.random() * 0.6) : 0
     this.meteorTimer = this.nextMeteorGap()
@@ -602,8 +669,22 @@ export class WeatherRenderer {
     this.flash = 0
     this.flickerT = 0
     this.bolts = []
+    this.scatterFlashes = []
     this.meteor = null
     this.meteorTimer = this.nextMeteorGap()
+  }
+
+  /** 生成夜空星星精灵（Star-Frames 8 帧闪烁）：分布在视口上半部分 */
+  private buildStars(): void {
+    const n = Math.min(MAX_STARS, Math.round(56 * clamp01(this.vwd / DW) + 8))
+    this.starCount = n
+    for (let i = 0; i < n; i++) {
+      const o = i * 4
+      this.starBase[o] = Math.random() * this.vwd
+      this.starBase[o + 1] = Math.random() * this.vhd * 0.58
+      this.starBase[o + 2] = 0.6 + Math.pow(Math.random(), 2) * 1.8
+      this.starBase[o + 3] = 0.22 + Math.random() * 0.45
+    }
   }
 
   private nextMeteorGap(): number {
@@ -664,8 +745,20 @@ export class WeatherRenderer {
           })
         }
       }
+      const scatter = l.scatter ?? 0
+      if (scatter > 0) {
+        const n = 2 + Math.floor(Math.random() * 2)
+        this.scatterFlashes = []
+        for (let i = 0; i < n; i++) {
+          this.scatterFlashes.push({
+            x: 0.1 + Math.random() * 0.8,
+            y: 0.06 + Math.random() * 0.2,
+            size: 0.1 + Math.random() * 0.12,
+          })
+        }
+      }
     }
-    this.flash = Math.max(0, this.flash - dt * 4.6)
+    this.flash = Math.max(0, this.flash - dt * 6.2)
     if (this.flash > 0) this.flickerT += dt
   }
 
@@ -738,7 +831,7 @@ export class WeatherRenderer {
 
       const xAcc = c.kf ? kfAt(c.kf, this.simT) : c.xAcc || 0
       const yAcc = c.yAcc || 0
-      const sprite = this.cellSprites[ci] ?? 'drop'
+      const sprite = this.cellSprites[ci] ?? 'rain'
       let j = 0
       for (let i = 0; i < pool.length; i++) {
         const p = pool[i]!
@@ -829,6 +922,17 @@ export class WeatherRenderer {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
+    // 1.5) 背景辉光（Mica Background-Glow，整屏柔光，画在太阳/云层之前）
+    if (sky.bgGlow && sky.bgGlow.opacity > 0) {
+      gl.useProgram(this.pOverlay)
+      gl.uniform1i(this.uOverlay.tex, 0)
+      gl.uniform1f(this.uOverlay.opacity, sky.bgGlow.opacity)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, tex.glows[sky.bgGlow.tex])
+      gl.bindVertexArray(null)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+
     // 2) 太阳光线叠加（加色）
     if (sky.rays && sky.rays > 0) {
       gl.useProgram(this.pOverlay)
@@ -858,7 +962,27 @@ export class WeatherRenderer {
       this.moonInst[1] = wy
       this.moonInst[2] = radius * 2 * this.vhd
       this.moonInst[3] = sky.moon.intensity ?? 1
-      this.drawSpriteBatch(tex.moon, 1, 1, this.moonInst.subarray(0, 4), 1, [1, 1, 1])
+      this.drawSpriteBatch(tex.moon, STATIC_META, this.moonInst.subarray(0, 4), 1, [1, 1, 1])
+    }
+
+    // 3.2) 星星精灵（Star-Frames 8 帧闪烁，加色，位于云层之后）
+    if (sky.stars && sky.stars > 0 && this.starCount > 0) {
+      const k = clamp01(sky.stars)
+      for (let i = 0; i < this.starCount; i++) {
+        const o = i * 4
+        this.starBuf[o] = this.starBase[o]!
+        this.starBuf[o + 1] = this.starBase[o + 1]!
+        this.starBuf[o + 2] = this.starBase[o + 2]!
+        this.starBuf[o + 3] = this.starBase[o + 3]! * k
+      }
+      this.drawSpriteBatch(
+        tex.of.star,
+        SPRITES.star,
+        this.starBuf.subarray(0, this.starCount * 4),
+        this.starCount,
+        [0.86, 0.92, 1],
+        true,
+      )
     }
 
     // 3.5) 流星（晴朗夜晚偶发，加色）
@@ -872,13 +996,16 @@ export class WeatherRenderer {
       this.drawGlow(tex.meteor, m.x, m.y, w, len, fade * (sky.meteor?.strength ?? 0.85) * 1.15, rot)
     }
 
-    // 3.8) Mica 雷暴主云带（铺在程序云之前）
-    this.drawBackdrop()
+    // 3.8) Mica 雷暴云带（散云 + 主云带，铺在程序云之前）
+    this.drawBackdrops()
 
     // 4) VFX 云层
     this.drawClouds(flash)
 
-    // 4.5) 雷暴闪烁层 + 闪电光束（加色，盖在云层之上）
+    // 4.2) 彩虹（Mica Rainbow 拼接图，画在云层之后、降水之前）
+    if (sky.rainbow && sky.rainbow > 0) this.drawRainbow(sky.rainbow)
+
+    // 4.5) 雷暴闪烁层 + 闪电光束 + 散云闪光（加色，盖在云层之上）
     if (this.cond.flicker && flash > 0.015) {
       const frames = tex.flickers[this.curTod]
       const f = this.cond.flicker
@@ -891,7 +1018,16 @@ export class WeatherRenderer {
       if (boltStrength > 0) {
         for (const b of this.bolts) {
           const s = b.size * this.vhd
-          this.drawGlow(tex.bolt, b.x, b.y, s * 1.5, s * 3.2, flash * boltStrength * 1.6, 0)
+          this.drawGlow(tex.bolt, b.x, b.y, s * 0.85, s * 2.6, flash * boltStrength * 0.55, 0)
+        }
+      }
+    }
+    if (flash > 0.1 && this.scatterFlashes.length) {
+      const scatterStrength = this.cond.lightning?.scatter ?? 0
+      if (scatterStrength > 0) {
+        for (const s of this.scatterFlashes) {
+          const d = s.size * this.vhd
+          this.drawGlow(tex.scatteredFlash, s.x, s.y, d * 1.9, d * 1.25, flash * scatterStrength * 0.45, 0)
         }
       }
     }
@@ -921,8 +1057,7 @@ export class WeatherRenderer {
         const sp = SPRITES[key]
         this.drawSpriteBatch(
           tex.of[key],
-          sp.w,
-          sp.h,
+          sp,
           batch.data.subarray(0, batch.count * 4),
           batch.count,
           tint,
@@ -965,38 +1100,66 @@ export class WeatherRenderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
   }
 
-  /** Mica 雷暴主云带：横向平铺、随云高滑杆整体平移 */
-  private drawBackdrop(): void {
-    const b = this.cond.backdrop
+  /** Mica 雷暴云带（按数组顺序叠：先散云再主云带），横向平铺、随云高滑杆整体平移 */
+  private drawBackdrops(): void {
+    const list = this.cond.backdrops
     const tex = this.tex
-    if (!b || !tex) return
+    if (!list || !list.length || !tex) return
     const gl = this.gl
     gl.useProgram(this.pBackdrop)
     gl.uniform2f(this.uBackdrop.vp, this.cssW, this.cssH)
     gl.uniform3f(this.uBackdrop.map, this.scale, this.ox, this.oy)
-    const offset = mod1((this.simT * b.speed) / b.period)
-    gl.uniform4f(this.uBackdrop.rect, b.top + this.cloudShift, b.height, b.period, offset)
-    gl.uniform1f(this.uBackdrop.opacity, b.opacity)
     gl.uniform1i(this.uBackdrop.tex, 0)
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, tex.backdrops[b.tex])
+    gl.bindVertexArray(null)
+    for (const b of list) {
+      const offset = mod1((this.simT * b.speed) / b.period)
+      gl.uniform4f(this.uBackdrop.rect, b.top + this.cloudShift, b.height, b.period, offset)
+      gl.uniform2f(this.uBackdrop.fade, b.fade?.top ?? 0.07, b.fade?.bottom ?? 0.32)
+      gl.uniform1f(this.uBackdrop.opacity, b.opacity)
+      gl.bindTexture(gl.TEXTURE_2D, tex.backdrops[b.tex])
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+    }
+  }
+
+  /** 彩虹（640×323 拼接图）：居中铺在上方天空，宽度至少一个设计画布宽 */
+  private drawRainbow(opacity: number): void {
+    const tex = this.tex
+    if (!tex) return
+    const gl = this.gl
+    const w = Math.max(DW, this.vwd * 0.95)
+    const h = (w * 323) / 640
+    const x = (this.vwd - w) / 2
+    const y = 24
+    gl.useProgram(this.pRect)
+    gl.uniform2f(this.uRect.vp, this.cssW, this.cssH)
+    gl.uniform3f(this.uRect.map, this.scale, this.ox, this.oy)
+    gl.uniform4f(this.uRect.rect, x, y, w, h)
+    gl.uniform1f(this.uRect.opacity, opacity)
+    gl.uniform1i(this.uRect.tex, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, tex.rainbow)
     gl.bindVertexArray(null)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   private drawSpriteBatch(
     texture: WebGLTexture,
-    spriteW: number,
-    spriteH: number,
+    meta: SpriteMeta,
     data: Float32Array,
     count: number,
     tint: [number, number, number],
+    additive = false,
   ): void {
     const gl = this.gl
     gl.useProgram(this.pPart)
     gl.uniform4f(this.uPart.xf, this.scale, this.ox, this.cssW, this.cssH)
     gl.uniform1f(this.uPart.oy, this.oy)
-    gl.uniform2f(this.uPart.sprite, spriteW, spriteH)
+    gl.uniform2f(this.uPart.sprite, meta.w, meta.h)
+    const cols = meta.cols ?? 1
+    const rows = meta.rows ?? 1
+    gl.uniform4f(this.uPart.sheet, cols, rows, meta.frames ?? cols * rows, meta.fps ?? 0)
+    gl.uniform1f(this.uPart.time, this.simT)
     gl.uniform3f(this.uPart.tint, tint[0], tint[1], tint[2])
     gl.uniform1i(this.uPart.tex, 0)
     gl.activeTexture(gl.TEXTURE0)
@@ -1004,7 +1167,9 @@ export class WeatherRenderer {
     gl.bindVertexArray(this.partVAO)
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf)
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data)
+    if (additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    if (additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     gl.bindVertexArray(null)
   }
 

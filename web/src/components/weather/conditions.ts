@@ -5,6 +5,7 @@ import type {
   CloudTextureKey,
   EmitterSpec,
   FlickerSpec,
+  GlowTextureKey,
   KeyframesSpec,
   LightningSpec,
   SceneKey,
@@ -105,7 +106,7 @@ function rainEmitter(k = 1, speed = 1): EmitterSpec {
   const cells: CellSpec[] = [
     {
       name: 'Rain Small',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 250 * k,
       lifetime: 1.5,
       velocity: 1000 * speed,
@@ -117,7 +118,7 @@ function rainEmitter(k = 1, speed = 1): EmitterSpec {
     },
     {
       name: 'Rain Med',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 85 * k,
       lifetime: 1.0,
       velocity: 2000 * speed,
@@ -129,7 +130,7 @@ function rainEmitter(k = 1, speed = 1): EmitterSpec {
     },
     {
       name: 'Rain Large',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 16 * k,
       lifetime: 1.0,
       velocity: 2400 * speed,
@@ -157,7 +158,7 @@ function heavyRainEmitter(k = 1): EmitterSpec {
   const cells: CellSpec[] = [
     {
       name: 'Rain Small',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 800 * k,
       lifetime: 1.5,
       velocity: 1000,
@@ -169,7 +170,7 @@ function heavyRainEmitter(k = 1): EmitterSpec {
     },
     {
       name: 'Rain Med',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 100 * k,
       lifetime: 1.0,
       velocity: 2000,
@@ -181,7 +182,7 @@ function heavyRainEmitter(k = 1): EmitterSpec {
     },
     {
       name: 'Rain Large',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 12 * k,
       lifetime: 1.0,
       velocity: 2400,
@@ -228,7 +229,7 @@ function snowEmitter(k = 1, speed = 1): EmitterSpec {
     },
     {
       name: 'large',
-      sprite: 'snow',
+      sprite: 'snowBig',
       birthRate: 30 * k,
       lifetime: 4,
       velocity: 300 * speed,
@@ -248,7 +249,7 @@ function snowEmitter(k = 1, speed = 1): EmitterSpec {
     },
     {
       name: 'XL',
-      sprite: 'snow',
+      sprite: 'snowBig',
       birthRate: 8 * k,
       lifetime: 4,
       velocity: 350 * speed,
@@ -263,7 +264,7 @@ function snowEmitter(k = 1, speed = 1): EmitterSpec {
     },
     {
       name: 'XXL',
-      sprite: 'snow',
+      sprite: 'snowBig',
       birthRate: 6 * k,
       lifetime: 4,
       velocity: 400 * speed,
@@ -275,6 +276,20 @@ function snowEmitter(k = 1, speed = 1): EmitterSpec {
       yAcc: 50,
       xAcc: 28.330326080322,
       emitRange: 0.2617993950844,
+    },
+    {
+      name: 'Blown',
+      sprite: 'snowStreak',
+      birthRate: 9 * k,
+      lifetime: 3.4,
+      velocity: 480 * speed,
+      velocityRange: 180 * speed,
+      scale: 0.95,
+      scaleRange: 0.4,
+      alpha: 0.22,
+      alphaRange: 0.35,
+      emitRange: 0.3,
+      xAcc: 40,
     },
   ]
   return {
@@ -295,7 +310,7 @@ function sleetEmitter(k = 1): EmitterSpec {
   const cells: CellSpec[] = [
     {
       name: 'Sleet Rain',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 120 * k,
       lifetime: 1.2,
       velocity: 1200,
@@ -307,7 +322,7 @@ function sleetEmitter(k = 1): EmitterSpec {
     },
     {
       name: 'Sleet Rain Med',
-      sprite: 'drop',
+      sprite: 'rain',
       birthRate: 30 * k,
       lifetime: 1.0,
       velocity: 1900,
@@ -334,7 +349,7 @@ function sleetEmitter(k = 1): EmitterSpec {
     },
     {
       name: 'Sleet Flake',
-      sprite: 'snow',
+      sprite: 'snowBig',
       birthRate: 35 * k,
       lifetime: 4,
       velocity: 280,
@@ -442,7 +457,7 @@ interface VariantOpts {
   tiles?: TileSpec[]
   tint?: string
   lightning?: LightningSpec
-  backdrop?: BackdropSpec
+  backdrops?: BackdropSpec[]
   flicker?: FlickerSpec
 }
 
@@ -453,7 +468,7 @@ const variant = (s: SkySpec, clouds: CloudFieldSpec[], emitter: EmitterSpec, opt
   emitter,
   particleTint: opts.tint,
   lightning: opts.lightning,
-  backdrop: opts.backdrop,
+  backdrops: opts.backdrops,
   flicker: opts.flicker,
 })
 
@@ -484,8 +499,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#2e6ec4'], [0.45, '#5b98e0'], [0.8, '#a2c7ec'], [1, '#d5e5f3']], 0.12, {
         sun: { x: 0.5, y: 0.14, radius: 0.034, color: '#fff3cc', intensity: 1 },
         rays: 0.28,
-      }),
-      [c('field004', 0.2, 6, 0.4, '#c8d8e8', '#ffffff', 0.18, { taper: 0.52, soft: 0.26 })],
+      }),      [c('field004', 0.2, 6, 0.4, '#c8d8e8', '#ffffff', 0.18, { taper: 0.52, soft: 0.26 })],
       emptyEmitter(),
     ),
     night: variant(
@@ -506,6 +520,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#3576c7'], [0.5, '#6ea5e1'], [1, '#cadcea']], 0.1, {
         sun: { x: 0.5, y: 0.14, radius: 0.032, color: '#fff2c8', intensity: 0.95 },
         rays: 0.16,
+        rainbow: 0.2,
       }),
       [
         c('field002', 0.12, 8, 0.82, '#a8bbd0', '#f5f9fe', 0.68, { taper: 0.5, soft: 0.22 }),
@@ -579,15 +594,14 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '毛毛雨',
     sub: 'Drizzle',
     day: variant(
-      sky([[0, '#566a7e'], [0.4, '#70859a'], [1, '#a6b4c0']], 0.06),
+      sky([[0, '#566a7e'], [0.4, '#70859a'], [1, '#a6b4c0']], 0.06, { rainbow: 0.42 }),
       [
         c('field003', 0.25, 8, 0.85, '#647689', '#c2ccd6', 0.9, { taper: 0.48, soft: 0.23 }),
         c('field006', 0.65, 16, 0.5, '#708295', '#cdd6de', 0.8, { taper: 0.44, soft: 0.24 }),
       ],
       rainEmitter(0.35, 0.85),
       { tiles: [...rainTile(0.02), dropsTile(0.42, 170)], tint: '#e6edf5' },
-    ),
-    night: variant(
+    ),    night: variant(
       sky([[0, '#111824'], [0.4, '#202a39'], [1, '#3a4657']], 0.02),
       [
         c('field003', 0.25, 8, 0.85, '#232d3d', '#5f6e83', 0.9, { taper: 0.48, soft: 0.23 }),
@@ -602,7 +616,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '雨',
     sub: 'Rain',
     day: variant(
-      sky([[0, '#4c5f74'], [0.38, '#647589'], [0.76, '#8896a4'], [1, '#9ea9b4']], 0.16),
+      sky([[0, '#4c5f74'], [0.38, '#647589'], [0.76, '#8896a4'], [1, '#9ea9b4']], 0.16, { rainbow: 0.38 }),
       [
         c('field003', 0.12, 7, 0.86, '#3a4d61', '#a2b5c7', 1, { taper: 0.46, soft: 0.22 }),
         c('field006', 0.55, 14, 0.55, '#42556a', '#b6c6d5', 0.92, { taper: 0.42, soft: 0.24 }),
@@ -657,9 +671,20 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       {
         tiles: [...rainTile(0.075, 375 / 0.4), dropsTile(0.55, 280)],
         tint: '#cfd9ea',
-        lightning: { minGap: 3.5, maxGap: 9, strength: 1, bolt: 1.1 },
-        backdrop: { tex: 'stormDay', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
-        flicker: { frames: 6, strength: 1.3, cx: 0.5, cy: 0.26, size: 1.15 },
+        lightning: { minGap: 3.5, maxGap: 9, strength: 1, bolt: 0, scatter: 0.75 },
+        backdrops: [
+          {
+            tex: 'stormScatteredDay',
+            top: -160,
+            height: 600,
+            period: 1800,
+            speed: 5,
+            opacity: 0.88,
+            fade: { top: 0.02, bottom: 0.9 },
+          },
+          { tex: 'stormDay', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
+        ],
+        flicker: { frames: 6, strength: 0.45, cx: 0.5, cy: 0.26, size: 1.0 },
       },
     ),
     night: variant(
@@ -672,9 +697,20 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       {
         tiles: [...rainTile(0.07, 375 / 0.4), dropsTile(0.5, 280)],
         tint: '#b4c3db',
-        lightning: { minGap: 3, maxGap: 8, strength: 1.1, bolt: 1.3 },
-        backdrop: { tex: 'stormNight', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
-        flicker: { frames: 6, strength: 1.55, cx: 0.5, cy: 0.26, size: 1.15 },
+        lightning: { minGap: 3, maxGap: 8, strength: 1.1, bolt: 0, scatter: 0.9 },
+        backdrops: [
+          {
+            tex: 'stormScatteredNight',
+            top: -160,
+            height: 600,
+            period: 1800,
+            speed: 5,
+            opacity: 0.85,
+            fade: { top: 0.02, bottom: 0.9 },
+          },
+          { tex: 'stormNight', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
+        ],
+        flicker: { frames: 6, strength: 0.52, cx: 0.5, cy: 0.26, size: 1.0 },
       },
     ),
   },
@@ -683,7 +719,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '雨夹雪',
     sub: 'Sleet',
     day: variant(
-      sky([[0, '#4c5d70'], [0.5, '#768799'], [1, '#aebac5']], 0.07),
+      sky([[0, '#4c5d70'], [0.5, '#768799'], [1, '#aebac5']], 0.07, { rainbow: 0.26 }),
       [
         c('field003', 0.22, 8, 0.9, '#5c6d80', '#c6d0da', 0.95, { taper: 0.48, soft: 0.23 }),
         c('field006', 0.66, 16, 0.6, '#6a7b8e', '#d2dbe3', 0.85, { taper: 0.44, soft: 0.24 }),
@@ -874,6 +910,27 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       emptyEmitter(),
     ),
   },
+}
+
+/** 背景辉光默认分配：白天用 glowDay，夜晚用 glowNight；雪夜/雨夹雪夜用对应变体 */
+const BG_GLOW_OPACITY: Partial<Record<SceneKey, [day: number, night: number]>> = {
+  thunderstorm: [0.45, 0.6],
+  overcast: [0.6, 0.7],
+  heavyRain: [0.6, 0.75],
+  fog: [0.75, 0.8],
+  haze: [0.75, 0.8],
+  dust: [0.75, 0.8],
+}
+for (const key of SCENE_KEYS) {
+  const pair = BG_GLOW_OPACITY[key]
+  TIME_OF_DAY_KEYS.forEach((tod, i) => {
+    const sky = SCENES[key][tod].sky
+    if (sky.bgGlow) return
+    let tex: GlowTextureKey = tod === 'day' ? 'glowDay' : 'glowNight'
+    if (tod === 'night' && (key === 'snow' || key === 'heavySnow')) tex = 'glowNightFlurries'
+    if (tod === 'night' && key === 'sleet') tex = 'glowNightSnow'
+    sky.bgGlow = { tex, opacity: pair ? pair[i]! : tod === 'day' ? 0.85 : 0.9 }
+  })
 }
 
 export function isSceneKey(v: string): v is SceneKey {

@@ -1,17 +1,28 @@
 import tileSrc from './assets/weather/tile.png'
 import raindropsSrc from './assets/weather/raindrops.png'
 import snowTileSrc from './assets/weather/snowtile.png'
-import dropSrc from './assets/weather/drop.png'
+import rainFramesSrc from './assets/weather/rain-frames.png'
 import snowSrc from './assets/weather/snow.png'
+import snowBigSrc from './assets/weather/snow-big.png'
+import snowStreakSrc from './assets/weather/snow-streak.png'
 import hailSrc from './assets/weather/hail.png'
 import debrisSrc from './assets/weather/debris.png'
+import starSrc from './assets/weather/star.png'
 import sunRaysSrc from './assets/weather/sun-rays.png'
 import moonSrc from './assets/weather/moon.png'
 import meteorSrc from './assets/weather/meteor.png'
 import lensFlareSrc from './assets/weather/lens-flare.png'
 import boltSrc from './assets/weather/bolt.png'
+import scatteredFlashSrc from './assets/weather/scattered-flash.png'
+import rainbowSrc from './assets/weather/rainbow.png'
 import stormDaySrc from './assets/weather/storm-day.png'
 import stormNightSrc from './assets/weather/storm-night.png'
+import stormScatteredDaySrc from './assets/weather/storm-scattered-day.png'
+import stormScatteredNightSrc from './assets/weather/storm-scattered-night.png'
+import glowDaySrc from './assets/weather/glow-day.png'
+import glowNightSrc from './assets/weather/glow-night.png'
+import glowNightFlurriesSrc from './assets/weather/glow-night-flurries.png'
+import glowNightSnowSrc from './assets/weather/glow-night-snow-showers.png'
 import flickerDay01 from './assets/weather/flicker-day-01.png'
 import flickerDay02 from './assets/weather/flicker-day-02.png'
 import flickerDay03 from './assets/weather/flicker-day-03.png'
@@ -33,18 +44,38 @@ import cloudField006Src from './assets/clouds/field-006.png'
 import type {
   BackdropKey,
   CloudTextureKey,
+  GlowTextureKey,
   SpriteKey,
+  SpriteMeta,
   TileTextureKey,
 } from './types'
 
-export { tileSrc, sunRaysSrc, moonSrc, meteorSrc, lensFlareSrc, boltSrc }
+export {
+  tileSrc,
+  sunRaysSrc,
+  moonSrc,
+  meteorSrc,
+  lensFlareSrc,
+  boltSrc,
+  scatteredFlashSrc,
+  rainbowSrc,
+}
 
-/** 粒子贴图：自然尺寸（设计单位）。HEIC 已转 PNG，浏览器只有 Safari 能直接解 HEIC */
-export const SPRITES: Record<SpriteKey, { src: string; w: number; h: number }> = {
-  drop: { src: dropSrc, w: 5, h: 50 }, // Raindrop.heic
+/**
+ * 粒子贴图：自然尺寸（设计单位）。HEIC 已转 PNG，浏览器只有 Safari 能直接解 HEIC。
+ * 多帧序列帧：cols/rows 描述网格，fps>0 时运行时按每帧随机相位播放。
+ */
+export const SPRITES: Record<SpriteKey, SpriteMeta> = {
+  // Sleet-Frames.heic：4 帧 92×320，雨滴下落拉长（4×1 网格）
+  rain: { src: rainFramesSrc, w: 11.5, h: 40, cols: 4, rows: 1, frames: 4, fps: 14 },
   snow: { src: snowSrc, w: 5, h: 5 }, // Snow-Flake-Small.heic
-  hail: { src: hailSrc, w: 6, h: 6 }, // Hail-Frames.heic 单帧
+  snowBig: { src: snowBigSrc, w: 7, h: 7 }, // Snow-Flake-Blowing.heic
+  snowStreak: { src: snowStreakSrc, w: 4.5, h: 20 }, // Flake-Motion-Blurred.heic
+  // Hail-Frames.heic：3×3 共 9 帧 50×50 冰雹形态
+  hail: { src: hailSrc, w: 6, h: 6, cols: 3, rows: 3, frames: 9, fps: 10 },
   debris: { src: debrisSrc, w: 16, h: 16 }, // Debris-Leaves.heic
+  // Star-Frames.heic：2×4 共 8 帧 8×8 星星闪烁
+  star: { src: starSrc, w: 3, h: 3, cols: 2, rows: 4, frames: 8, fps: 4 },
 }
 
 /** 平铺层贴图：雨丝（caml rainTile）+ Mica Raindrop-Tile-Light / Snow-Tile-One */
@@ -54,10 +85,24 @@ export const TILE_TEXTURES: Record<TileTextureKey, { src: string; w: number; h: 
   snowtile: { src: snowTileSrc, w: 500, h: 500 },
 }
 
-/** Mica 雷暴大幅云带（横向无缝，1840×480 源图缩放到 1280×334） */
+/**
+ * Mica 雷暴云带（横向无缝）：
+ *   stormScattered* = Thunderstorm-Day-Scattered-Background（远处散云，768×256，夜景版调暗）
+ *   storm*          = Thunderstorm Day/Night Main（主云带，1280×334）
+ */
 export const BACKDROPS: Record<BackdropKey, { src: string; w: number; h: number }> = {
+  stormScatteredDay: { src: stormScatteredDaySrc, w: 768, h: 256 },
+  stormScatteredNight: { src: stormScatteredNightSrc, w: 768, h: 256 },
   stormDay: { src: stormDaySrc, w: 1280, h: 334 },
   stormNight: { src: stormNightSrc, w: 1280, h: 334 },
+}
+
+/** Mica 背景辉光（Background-Glow，整屏柔光） */
+export const GLOWS: Record<GlowTextureKey, { src: string; w: number; h: number }> = {
+  glowDay: { src: glowDaySrc, w: 320, h: 432 },
+  glowNight: { src: glowNightSrc, w: 320, h: 489 },
+  glowNightFlurries: { src: glowNightFlurriesSrc, w: 320, h: 448 },
+  glowNightSnow: { src: glowNightSnowSrc, w: 320, h: 400 },
 }
 
 /** Mica 雷暴闪烁帧（day/night 各 6 帧，256×256） */
