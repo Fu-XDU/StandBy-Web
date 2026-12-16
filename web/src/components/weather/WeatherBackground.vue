@@ -1,24 +1,17 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { WeatherRenderer } from './WeatherRenderer'
-import type { FrameStats, SceneKey, TimeOfDay, WeatherParams } from './types'
+import type { FrameStats } from './types'
+import type { WeatherView } from './view'
 
 const props = withDefaults(defineProps<{
-  condition: SceneKey
-  /** 白天 / 夜晚形态 */
-  tod?: TimeOfDay
-  /** 云量 0..1（0 = 无云，1 = 满天） */
-  cover: number
-  /** 云层纵向偏移（设计单位，负值向上） */
-  cloudShift: number
-  /** 运行时气象参数（和风 API 字段手动模拟：风/气温/湿度/降水/AQI/日出日落/月相） */
-  params?: WeatherParams
+  /** 背景和信息层共用的天气视图 */
+  view: WeatherView
   /** 是否运行渲染循环（不可见时可传 false 省电） */
   active?: boolean
   /** 是否相对父容器定位（嵌入时钟单元格时用 absolute，而不是全屏 fixed） */
   contained?: boolean
 }>(), {
-  tod: 'day',
   active: true,
   contained: false,
 })
@@ -74,10 +67,10 @@ onMounted(async () => {
     await renderer.load()
     if (destroyed || !renderer) return
     renderer.onStats = (s) => emit('stats', s)
-    renderer.setCondition(props.condition, props.tod)
-    renderer.setCloudCover(props.cover)
-    renderer.setCloudShift(props.cloudShift)
-    if (props.params) renderer.setParams(props.params)
+    renderer.setCondition(props.view.scene, props.view.tod)
+    renderer.setCloudCover(props.view.cover)
+    renderer.setCloudShift(props.view.cloudShift)
+    renderer.setParams(props.view.params)
     ready.value = true
     syncRun()
   } catch (e) {
@@ -90,30 +83,30 @@ function onWindowResize(): void {
 }
 
 watch(
-  () => [props.condition, props.tod] as const,
-  ([k, tod]) => {
-    renderer?.setCondition(k, tod)
+  () => [props.view.scene, props.view.tod] as const,
+  ([scene, tod]) => {
+    renderer?.setCondition(scene, tod)
   },
 )
 
 watch(
-  () => props.cover,
+  () => props.view.cover,
   (v) => {
     renderer?.setCloudCover(v)
   },
 )
 
 watch(
-  () => props.cloudShift,
+  () => props.view.cloudShift,
   (v) => {
     renderer?.setCloudShift(v)
   },
 )
 
 watch(
-  () => props.params,
+  () => props.view.params,
   (p) => {
-    if (p) renderer?.setParams(p)
+    renderer?.setParams(p)
   },
   { deep: true },
 )

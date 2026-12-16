@@ -30,20 +30,29 @@
 
 ```
 src/components/weather/
-├── WeatherClock.vue        # 时钟样式组件：挂载 WeatherBackground + DEV 参数面板 + URL 同步
-├── WeatherBackground.vue   # 生命周期封装：建 WeatherRenderer、resize、props → renderer 方法、active 暂停
-├── WeatherRenderer.ts      # 核心 WebGL2 渲染器（约 1480 行）：资源加载、粒子模拟、绘制管线、运行时参数派生
-├── conditions.ts           # 场景数据表：16 场景 × day/night 的完整参数、构造辅助函数（约 1030 行）
-├── types.ts                # 全部类型定义（WeatherParams / SkySpec / BackdropSpec / CloudFieldSpec / EmitterSpec …）
-├── params.ts               # 运行时参数默认值、推导工具（昼夜、风向、AQI 等级/色罩、月相、格式化）
-├── qweather.ts             # 和风 54 天气码表：code → textZh/textEn/scene/precipPct
-├── shaders.ts              # 全部 GLSL：VS_FULL / FS_SKY / FS_TILE / FS_OVERLAY / FS_CLOUD_FIELD / FS_BACKDROP / FS_RECT / FS_GLOW / VS_PART / FS_PART
+├── WeatherClock.vue        # 时钟壳：背景层 + 信息层占位 +（DEV）开发面板
+├── WeatherBackground.vue   # 背景层：把 WeatherView 交给 WeatherRenderer，管 resize / active
+├── WeatherDevPanel.vue     # 开发面板：只改预览状态，不碰 WebGL
+├── useWeatherPreview.ts    # 当前数据源：URL + 面板 → WeatherView，并 provide 给面板
+├── view.ts                 # WeatherView：背景层和信息层共用的一份天气数据
+├── WeatherRenderer.ts      # WebGL2 渲染器：资源、粒子、绘制。只吃场景和 WeatherParams
+├── conditions.ts           # 场景数据表：16 场景 × day/night
+├── types.ts                # 渲染类型（WeatherParams / SkySpec / …）
+├── params.ts               # 运行时参数默认值、推导工具（昼夜、风向、AQI、月相）
+├── qweather.ts             # 和风 54 天气码表：code → textZh/textEn/scene/coverPct/precipPct
+├── shaders.ts              # 全部 GLSL
 └── assets/
-    ├── clouds/field-001..006.png   # KTX 解码派生云场（1024×512，R=覆盖密度 G=明暗）
-    └── weather/                    # 贴图素材（见第 7 节）
+    ├── clouds/field-001..006.png
+    └── weather/
 ```
 
-「设计画布 → 视口」约定：`conditions.ts` 的 `DW = 640`、`DH = 1136`（原 caml y-up 坐标已统一转成 y-down、左上为原点）。`BASE_SCALE = 0.8` 固定缩放（1 设计单位 = 0.8 CSS px），不随视口缩放，窗口大小只决定露出多少内容；渲染器里 `vwd = cssW / 0.8`、`vhd = cssH / 0.8`，视口窄于设计宽度时水平居中。
+页面分三层，后两层都只读 `WeatherView`：
+
+1. `WeatherBackground` 画背景。
+2. `WeatherClock` 里的 `.weather-info` 留给天气数据展示（气温、天气文案、日出等），不要写进渲染器。
+3. `WeatherDevPanel` 只在开发模式出现。接入和风后，在 `WeatherClock` 里把 `preview.view` 换成接口映射出的 `WeatherView`；面板仍可在开发时覆盖这份视图。映射入口是 `buildWeatherView()`。
+
+「设计画布 → 视口」约定：`conditions.ts` 的 `DW = 640`、`DH = 1136`。`BASE_SCALE = 0.8` 固定缩放，窗口大小只决定露出多少内容。纵向围绕设计画布中线，变高时上下一起露出、变矮时上下一起裁掉，顶边停在云层顶 `CLOUD_TOP`。
 
 ## 3. 渲染管线（WeatherRenderer.draw）
 
@@ -126,9 +135,9 @@ src/components/weather/
 
 实测纹理能量区分度：小雨 0.47 → 中雨 0.61 → 大雨 1.16 → 暴雨 1.67 → 特大暴雨 2.20；小雪 0.38 → 中雪 0.58 → 大雪 1.01 → 暴雪 1.42。
 
-## 6. 开发面板与 URL 参数（WeatherClock.vue）
+## 6. 开发面板与 URL 参数（useWeatherPreview.ts / WeatherDevPanel.vue）
 
-仅 `import.meta.env.DEV` 显示，位置右上角、可滚动（`max-height: calc(100% - 28px); overflow-y: auto`）。内容：
+状态在 `useWeatherPreview()`，面板通过 `useWeatherPreviewState()` 读写同一份。仅 `import.meta.env.DEV` 显示，位置右上角、可滚动。内容：
 
 - 天气码下拉（54 条 `QWEATHER_CONDITIONS`）→ `condition = qweatherScene(code)`，切换时云量/云高重置。
 - 白天/夜晚按钮（`selectTod`：白天跳到日出日落中点、夜晚跳 00:00）；旁边显示 `{{ condition }} · {{ fmtHour(time) }}`。
@@ -142,7 +151,7 @@ src/components/weather/
 
 `code, tod, cover, height, wind, winddir, temp, hum, pop, precip, aqi, poll, time, sunrise, sunset, moonrise, moonset, moon(0..1), rainbow(1), weather`（`weather` 为旧版场景名参数，仍兼容读取但同步时会删除）。
 
-开发模式面板依赖 `WeatherBackground` 的 props：`condition, tod, cover (0..1), cloudShift, params, active, contained`。`active` 由 `IntersectionObserver` 控制，时钟样式滑出视口时暂停渲染循环。`WeatherBackground` 内部监听 `params`（deep）并调用 `renderer.setParams`。
+`WeatherBackground` 只接收 `view`（`WeatherView`）、`active`、`contained`。`active` 由 `IntersectionObserver` 控制，时钟样式滑出视口时暂停渲染循环。背景内部按 `view.scene/tod/cover/cloudShift/params` 分别调用渲染器。
 
 ## 7. 素材来源与处理
 
@@ -182,7 +191,7 @@ npm run dev   # 默认 vite 开发服务，可用 --port 5199
 
 ## 10. 未完成与后续建议
 
-1. **真实 API 接入**：目前全部参数靠面板/URL 手动模拟。需要增加一个数据层（或让外部传入 `params` / `condition` / `tod`），把和风四个接口的结果映射到 `WeatherParams` 与场景。注意请求走服务端代理或用户自填 key，避免在前端泄露 key。
+1. **真实 API 接入**：在 `WeatherClock` 用和风实况 / 逐小时 / 空气质量 / 日出日落 / 月相填一份 `WeatherView`（`buildWeatherView`），替换现在的 `preview.view`。信息层挂到 `.weather-info`，只读同一份视图。请求走服务端代理或用户自填 key，避免在前端泄露 key。
 2. **夜间天气码图标**：和风天气码有 day/night 两套图标（如 100 晴 vs 150 晴夜等），当前 `qweather.ts` 只有白天码；接入时需按夜间图标码映射到同场景的 night 形态。
 3. **时间自动推进**：目前 `time` 是手调静态值；实时场景下需要按系统时间推进太阳/月亮/昼夜切换（注意 `weatherTodFor` 与 `sunArc`/`effectiveMoon` 已按 `params.time` 计算，只需定期更新 time）。
 4. **云层调整**：优先调整云量与配色；修改共享模板会同时影响多个天气码，需对照 300–304 原始观感。
@@ -193,6 +202,6 @@ npm run dev   # 默认 vite 开发服务，可用 --port 5199
 ## 11. 修改注意事项
 
 - 所有场景参数集中在 `conditions.ts`，改观感优先调 `sky / c / bd / cirrusBackdrops / emitter` 参数，不要硬编码进 shader。
-- 任何新的 `WeatherParams` 字段：同步改 `types.ts` 注释、`params.ts` 默认值（保持默认值画面不变）、`WeatherClock.vue` 面板/URL 同步，以及 `WeatherRenderer.deriveRuntime()`；若涉及新贴图再改 `assets.ts` 与加载/释放逻辑（`load()` / `destroy()` 中 `tex` 字段要成对处理）。
+- 任何新的 `WeatherParams` 字段：同步改 `types.ts` 注释、`params.ts` 默认值（保持默认值画面不变）、`view.ts` 的 `WeatherViewInput`、`useWeatherPreview.ts` 的面板字段与 URL 同步，以及 `WeatherRenderer.deriveRuntime()`；若涉及新贴图再改 `assets.ts` 与加载/释放逻辑（`load()` / `destroy()` 中 `tex` 字段要成对处理）。
 - 场景数值改动后请用无头截图核对 `clear / overcast / snow / heavySnow / thunderstorm / rain` 等代表场景，确认没有回归。
 - 不要删除 `.workbuddy` 目录；不要新建分支；提交信息用 `feat(weather): ...` 风格。
