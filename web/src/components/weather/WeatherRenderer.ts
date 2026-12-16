@@ -185,6 +185,7 @@ export class WeatherRenderer {
     n: WebGLUniformLocation | null
     glow: WebGLUniformLocation | null
     aspect: WebGLUniformLocation | null
+    yMap: WebGLUniformLocation | null
     time: WebGLUniformLocation | null
     star: WebGLUniformLocation | null
     sun: WebGLUniformLocation | null
@@ -227,6 +228,7 @@ export class WeatherRenderer {
   private readonly uOverlay: {
     opacity: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
+    yMap: WebGLUniformLocation | null
   }
   private readonly uBackdrop: {
     vp: WebGLUniformLocation | null
@@ -329,6 +331,8 @@ export class WeatherRenderer {
   private scale = BASE_SCALE
   private ox = 0
   private oy = 0
+  /** 视口顶边的设计坐标 y。围绕设计画布中线变化，且不低于云层顶。 */
+  private viewTop = 0
   /** 视口在设计单位下的宽高（内容露出范围） */
   private vwd = DW
   private vhd = DH
@@ -367,6 +371,7 @@ export class WeatherRenderer {
       n: loc(this.pSky, 'u_n'),
       glow: loc(this.pSky, 'u_glow'),
       aspect: loc(this.pSky, 'u_aspect'),
+      yMap: loc(this.pSky, 'u_yMap'),
       time: loc(this.pSky, 'u_time'),
       star: loc(this.pSky, 'u_star'),
       sun: loc(this.pSky, 'u_sun'),
@@ -417,6 +422,7 @@ export class WeatherRenderer {
     this.uOverlay = {
       opacity: loc(this.pOverlay, 'u_opacity'),
       tex: loc(this.pOverlay, 'u_tex'),
+      yMap: loc(this.pOverlay, 'u_yMap'),
     }
 
     this.pBackdrop = linkProgram(gl, VS_FULL, FS_BACKDROP)
@@ -586,7 +592,8 @@ export class WeatherRenderer {
   /**
    * 固定基准缩放：横纵都不随视口变化，视口只决定露出多少内容。
    * 横向：宽屏向右延伸；窄屏保持 640 画布居中裁切。
-   * 纵向：顶部对齐，高屏向下延伸，矮屏裁掉底部。
+   * 纵向：围绕设计画布中线。变高时上下都多露出，变矮时上下都裁掉。
+   * 顶边停在云层顶（CLOUD_TOP），再变高只继续向下露出。
    */
   resize(cssW: number, cssH: number, dpr: number): void {
     this.cssW = Math.max(1, cssW)
@@ -600,7 +607,8 @@ export class WeatherRenderer {
     this.vhd = this.cssH / this.scale
     this.ww = Math.max(DW, this.vwd)
     this.ox = this.vwd >= DW ? 0 : (this.cssW - DW * this.scale) / 2
-    this.oy = 0
+    this.viewTop = Math.max(CLOUD_TOP, DH / 2 - this.vhd / 2)
+    this.oy = -this.viewTop * this.scale
     this.updateSpan()
 
     // 拖拽结束后重置一次：新露出的区域直接填满稳态密度
@@ -642,7 +650,7 @@ export class WeatherRenderer {
     const life = 0.85 + Math.random() * 0.35
     this.meteors.push({
       x,
-      y: 0.05 + Math.random() * 0.2,
+      y: this.viewTop + (0.05 + Math.random() * 0.2) * this.vhd,
       vx: dir * speed * 0.85,
       vy: speed,
       age: 0,
@@ -761,9 +769,15 @@ export class WeatherRenderer {
     return { u, elev: Math.sin(Math.PI * u) }
   }
 
-  /** 横屏保留可辨认的日月尺寸，窄屏限制直径，避免月落时被裁掉。 */
+  /** 设计坐标 y → 屏幕归一化 y（0 = 视口顶）。 */
+  private screenY(designY: number): number {
+    return (designY - this.viewTop) / Math.max(this.vhd, 1)
+  }
+
+  /** 日月保持设计尺寸，不随窗口高度缩放。横屏限制直径，避免月落时被裁掉。 */
   private bodyRadius(radius: number, minPx: number): number {
-    return Math.min(0.055 * this.cssW, Math.max(minPx, radius * this.cssH)) / this.cssH
+    const refH = DH * this.scale
+    return Math.min(0.055 * this.cssW, Math.max(minPx, radius * refH)) / refH
   }
 
   /** 太阳位置/亮度/色温随时间沿弧线变化 */
@@ -932,14 +946,14 @@ export class WeatherRenderer {
     this.meteorTimer = this.nextMeteorGap()
   }
 
-  /** 生成夜空星星精灵（Star-Frames 8 帧闪烁）：分布在视口上半部分，数量随视口宽度增长 */
+  /** 生成夜空星星精灵（Star-Frames 8 帧闪烁）：固定铺在设计画布上半部分，数量随视口宽度增长 */
   private buildStars(): void {
     const n = Math.min(MAX_STARS, Math.round(175 * clamp01(this.vwd / DW) + 30))
     this.starCount = n
     for (let i = 0; i < n; i++) {
       const o = i * 4
       this.starBase[o] = Math.random() * this.vwd - this.ox / this.scale
-      this.starBase[o + 1] = Math.random() * this.vhd * 0.92
+      this.starBase[o + 1] = Math.random() * DH * 0.92
       this.starBase[o + 2] = 0.45 + Math.pow(Math.random(), 2) * 1.15
       this.starBase[o + 3] = 0.28 + Math.random() * 0.52
     }
@@ -990,7 +1004,7 @@ export class WeatherRenderer {
         for (let i = 0; i < n; i++) {
           this.bolts.push({
             x: 0.14 + Math.random() * 0.72,
-            y: 0.12 + Math.random() * 0.34,
+            y: this.viewTop + (0.12 + Math.random() * 0.34) * this.vhd,
             size: 0.05 + Math.random() * 0.045,
           })
         }
@@ -1002,7 +1016,7 @@ export class WeatherRenderer {
         for (let i = 0; i < n; i++) {
           this.scatterFlashes.push({
             x: 0.1 + Math.random() * 0.8,
-            y: 0.06 + Math.random() * 0.2,
+            y: this.viewTop + (0.06 + Math.random() * 0.2) * this.vhd,
             size: 0.1 + Math.random() * 0.12,
           })
         }
@@ -1024,7 +1038,7 @@ export class WeatherRenderer {
       const m = this.meteors[i]!
       m.age += dt
       m.x += (m.vx * dt) / this.vwd
-      m.y += (m.vy * dt) / this.vhd
+      m.y += m.vy * dt
       if (m.age >= m.life) this.meteors.splice(i, 1)
     }
     this.meteorTimer -= dt
@@ -1080,7 +1094,7 @@ export class WeatherRenderer {
         p.age += dts
         if (
           p.age > p.life ||
-          p.y > this.vhd + 160 ||
+          p.y > this.viewTop + this.vhd + 160 ||
           p.x < this.spanLeft - 240 ||
           p.x > this.spanLeft + this.spanWidth + 240
         ) {
@@ -1137,7 +1151,8 @@ export class WeatherRenderer {
       gl.uniform4fv(this.uSky.stops, this.skyStopsBuf)
       gl.uniform1i(this.uSky.n, st.length)
       gl.uniform1f(this.uSky.glow, sky.glow)
-      gl.uniform1f(this.uSky.aspect, this.cssW / Math.max(this.cssH, 1))
+      gl.uniform1f(this.uSky.aspect, this.vwd / DH)
+      gl.uniform2f(this.uSky.yMap, this.viewTop / DH, this.vhd / DH)
       gl.uniform1f(this.uSky.time, this.simT)
       gl.uniform1f(this.uSky.star, starEff)
       gl.uniform4f(
@@ -1179,6 +1194,7 @@ export class WeatherRenderer {
       gl.useProgram(this.pOverlay)
       gl.uniform1i(this.uOverlay.tex, 0)
       gl.uniform1f(this.uOverlay.opacity, sky.bgGlow.opacity)
+      gl.uniform2f(this.uOverlay.yMap, this.viewTop / DH, this.vhd / DH)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, tex.glows[sky.bgGlow.tex])
       gl.bindVertexArray(null)
@@ -1189,14 +1205,22 @@ export class WeatherRenderer {
     if (sky.flare && sky.flare > 0 && sunEff) {
       const wDesign = 0.92 * this.vwd
       const hDesign = (wDesign * 192) / 768
-      this.drawGlow(tex.flare, sunEff.x, sunEff.y, wDesign, hDesign, sky.flare * sunEff.intensity, 0)
+      this.drawGlow(
+        tex.flare,
+        sunEff.x,
+        this.screenY(sunEff.y * DH),
+        wDesign,
+        hDesign,
+        sky.flare * sunEff.intensity,
+        0,
+      )
     }
 
     // 3) 星星精灵（Star-Frames 8 帧闪烁，加色），靠近月面时淡出
     if (starEff > 0 && this.starCount > 0) {
       const mx = moonEff ? moonEff.x * this.vwd - this.ox / this.scale : 0
-      const my = moonEff ? moonEff.y * this.vhd : 0
-      const mr = moonEff ? moonEff.radius * this.vhd : 0
+      const my = moonEff ? moonEff.y * DH : 0
+      const mr = moonEff ? moonEff.radius * DH : 0
       for (let i = 0; i < this.starCount; i++) {
         const o = i * 4
         const visibility = mr > 0
@@ -1230,7 +1254,15 @@ export class WeatherRenderer {
       const len = 240 * (0.85 + 0.15 * fade)
       const w = len * 0.055
       const rot = Math.atan2(-m.vx, m.vy)
-      this.drawGlow(tex.meteor, m.x, m.y, w, len, fade * (sky.meteor?.strength ?? 0.85) * 1.15, rot)
+      this.drawGlow(
+        tex.meteor,
+        m.x,
+        this.screenY(m.y),
+        w,
+        len,
+        fade * (sky.meteor?.strength ?? 0.85) * 1.15,
+        rot,
+      )
     }
 
     // 4.2) 彩虹（Mica Rainbow 拼接图，画在云层之后、降水之前；默认关闭，需显式开启开关）
@@ -1241,15 +1273,23 @@ export class WeatherRenderer {
       const frames = tex.flickers[this.curTod]
       const f = this.cond.flicker
       const idx = Math.floor(this.flickerT * 18) % Math.min(f.frames, frames.length)
-      const sizeDesign = f.size * this.vhd
-      this.drawGlow(frames[idx]!, this.flickerCx, f.cy, sizeDesign, sizeDesign, flash * f.strength, 0)
+      const sizeDesign = f.size * DH
+      this.drawGlow(
+        frames[idx]!,
+        this.flickerCx,
+        this.screenY(f.cy * DH),
+        sizeDesign,
+        sizeDesign,
+        flash * f.strength,
+        0,
+      )
     }
     if (flash > 0.2 && this.bolts.length) {
       const boltStrength = this.cond.lightning?.bolt ?? 0
       if (boltStrength > 0) {
         for (const b of this.bolts) {
-          const s = b.size * this.vhd
-          this.drawGlow(tex.bolt, b.x, b.y, s * 0.85, s * 2.6, flash * boltStrength * 0.55, 0)
+          const s = b.size * DH
+          this.drawGlow(tex.bolt, b.x, this.screenY(b.y), s * 0.85, s * 2.6, flash * boltStrength * 0.55, 0)
         }
       }
     }
@@ -1257,8 +1297,16 @@ export class WeatherRenderer {
       const scatterStrength = this.cond.lightning?.scatter ?? 0
       if (scatterStrength > 0) {
         for (const s of this.scatterFlashes) {
-          const d = s.size * this.vhd
-          this.drawGlow(tex.scatteredFlash, s.x, s.y, d * 1.9, d * 1.25, flash * scatterStrength * 0.45, 0)
+          const d = s.size * DH
+          this.drawGlow(
+            tex.scatteredFlash,
+            s.x,
+            this.screenY(s.y),
+            d * 1.9,
+            d * 1.25,
+            flash * scatterStrength * 0.45,
+            0,
+          )
         }
       }
     }

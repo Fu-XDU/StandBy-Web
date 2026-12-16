@@ -106,7 +106,7 @@ export interface MeteorSpec {
 }
 
 export interface SunSpec {
-  /** 屏幕归一化位置（x 0..1 从左到右，y 0..1 从上到下） */
+  /** x 为视口横向 0..1；y 为设计画布高度 0..1（0=顶，1=底）。视口高等于设计高时 y 即屏幕位置。 */
   x: number
   y: number
   /** 半径（按视口高度归一化），默认 0.032 */
@@ -118,7 +118,7 @@ export interface SunSpec {
 }
 
 export interface MoonSpec {
-  /** 屏幕归一化位置 */
+  /** x 为视口横向 0..1；y 为设计画布高度 0..1（0=顶，1=底） */
   x: number
   y: number
   /** 月面半径（不含贴图留白，按视口高度归一化），默认 0.026 */

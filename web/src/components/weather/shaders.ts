@@ -22,12 +22,13 @@ uniform vec4 u_stops[6];   // rgb + 位置(0=顶,1=底)
 uniform int  u_n;
 uniform float u_glow;
 uniform float u_aspect;
+uniform vec2  u_yMap;      // 视口顶边 / 视口高度，单位都是设计画布高 DH
 uniform float u_time;
 uniform float u_star;      // 星空强度 0..1
-uniform vec4  u_sun;       // x, y(0=顶), radius, intensity
+uniform vec4  u_sun;       // x 为视口横向, y 为设计画布高(0=顶,1=底), radius, intensity
 uniform vec3  u_sunColor;
 uniform float u_rays;
-uniform vec4  u_moon;      // x, y(0=顶), 月面半径, intensity
+uniform vec4  u_moon;      // x 为视口横向, y 为设计画布高(0=顶,1=底), 月面半径, intensity
 uniform float u_moonLight; // 亮面方向 × 未照亮比例（满月为 0）
 uniform sampler2D u_body;  // 白天：太阳射线；夜晚：当前月相
 uniform vec4  u_veil;      // rgb, amount
@@ -35,7 +36,8 @@ uniform float u_flash;     // 闪电 0..1
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main(){
-  float y = 1.0 - v_uv.y;                // 0 顶 → 1 底
+  // 0 = 设计画布顶，1 = 设计画布底。视口变高/变矮时上下一起露出或裁掉，而不是把天空拉满窗口。
+  float y = u_yMap.x + (1.0 - v_uv.y) * u_yMap.y;
   vec3 c = u_stops[0].rgb;
   for (int i = 0; i < 5; i++) {
     if (i + 1 >= u_n) break;
@@ -150,9 +152,11 @@ precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_tex;
 uniform float u_opacity;
+uniform vec2  u_yMap;      // 视口顶边 / 视口高度，单位都是设计画布高 DH
 out vec4 o;
 void main(){
-  vec4 t = texture(u_tex, vec2(v_uv.x, 1.0 - v_uv.y));
+  float y = u_yMap.x + (1.0 - v_uv.y) * u_yMap.y;
+  vec4 t = texture(u_tex, vec2(v_uv.x, clamp(y, 0.0, 1.0)));
   o = vec4(t.rgb, t.a * u_opacity);
 }`
 
