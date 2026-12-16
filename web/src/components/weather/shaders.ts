@@ -82,7 +82,7 @@ void main(){
   if (u_veil.a > 0.0) c = mix(c, u_veil.rgb, u_veil.a);
 
   // 闪电
-  c += vec3(0.72, 0.80, 1.0) * u_flash;
+  c += vec3(0.52, 0.60, 0.78) * u_flash;
 
   c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;           // 抖动防色带
   o = vec4(c, 1.0);
@@ -155,6 +155,54 @@ void main(){
   vec3 col = mix(u_shadow, u_light, c.g);
   col += vec3(0.75, 0.82, 1.0) * u_flash * (0.25 + 0.75 * c.g);
   o = vec4(col, a * vf * u_opacity);
+}`
+
+/**
+ * Mica 云带背景（雷暴主云层）：横向按 period 平铺、纵向映射到 [top, top+height] 的矩形内，
+ * 矩形外透明。贴图自带 alpha（day 原图 alpha；night 由亮度派生 alpha）。
+ */
+export const FS_BACKDROP = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform vec2  u_vp;        // css 视口宽高
+uniform vec3  u_map;       // S, OX, OY
+uniform vec4  u_rect;      // top, height, period, offset(0..1)
+uniform float u_opacity;
+uniform sampler2D u_tex;
+out vec4 o;
+void main(){
+  vec2 screen = vec2(v_uv.x * u_vp.x, (1.0 - v_uv.y) * u_vp.y);
+  vec2 w = vec2((screen.x - u_map.y) / u_map.x, (screen.y - u_map.z) / u_map.x);
+  float v = (w.y - u_rect.x) / u_rect.y;
+  if (v < 0.0 || v > 1.0) { o = vec4(0.0); return; }
+  float u = w.x / u_rect.z + u_rect.w;
+  vec4 t = texture(u_tex, vec2(u, v));
+  // 顶部柔入、下半段渐隐，避免云带下沿出现硬边
+  float fade = smoothstep(0.0, 0.07, v) * (1.0 - smoothstep(0.32, 1.0, v));
+  o = vec4(t.rgb, t.a * u_opacity * fade);
+}`
+
+/**
+ * 定位发光四边形（加色）：雷暴闪烁帧 / 闪电光束 / 镜头光斑 / 流星共用。
+ * u_quad = (cx, cy, halfW, halfH)，x、y 为屏幕归一化（y 0=顶），宽高为屏幕比例；
+ * u_rot 为贴图顺时针旋转角（弧度，y-down）；输出 rgb * a * gain 叠加到画面。
+ */
+export const FS_GLOW = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+uniform vec4  u_quad;      // cx, cy, halfW, halfH
+uniform float u_rot;       // 贴图旋转（弧度）
+uniform float u_gain;
+uniform sampler2D u_tex;
+out vec4 o;
+void main(){
+  float y = 1.0 - v_uv.y;
+  vec2 p = vec2(v_uv.x - u_quad.x, y - u_quad.y) / max(u_quad.zw, vec2(1e-5));
+  float c = cos(u_rot), s = sin(u_rot);
+  vec2 q = vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
+  if (abs(q.x) > 1.0 || abs(q.y) > 1.0) { o = vec4(0.0); return; }
+  vec4 t = texture(u_tex, q * 0.5 + 0.5);
+  o = vec4(t.rgb * t.a * u_gain, 1.0);
 }`
 
 /** 粒子：instanced quad，位置/缩放/透明度来自实例属性 a_inst */

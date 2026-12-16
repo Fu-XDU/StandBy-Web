@@ -21,7 +21,22 @@ export type SceneKey =
 export type TimeOfDay = 'day' | 'night'
 
 /** 粒子贴图键 */
-export type SpriteKey = 'drop' | 'snow' | 'hail'
+export type SpriteKey = 'drop' | 'snow' | 'hail' | 'debris'
+
+/** 平铺纹理键（雨纹用 caml 原版，雨滴/雪点来自 Mica Raindrop-Tile / Snow-Tile） */
+export type TileTextureKey = 'rain' | 'drops' | 'snowtile'
+
+/** Mica 整幅云带贴图键（雷暴主云层） */
+export type BackdropKey = 'stormDay' | 'stormNight'
+
+/** 流星参数（晴朗夜晚偶发） */
+export interface MeteorSpec {
+  /** 两次流星之间的最短/最长间隔（秒） */
+  minGap?: number
+  maxGap?: number
+  /** 强度 0..1，默认 0.85 */
+  strength?: number
+}
 
 export interface SunSpec {
   /** 屏幕归一化位置（x 0..1 从左到右，y 0..1 从上到下） */
@@ -60,15 +75,54 @@ export interface SkySpec {
   moon?: MoonSpec
   /** 太阳光线叠加贴图（Hot-Sun-One）透明度，0 不显示 */
   rays?: number
+  /** 镜头光斑叠加（Lens-Flare-Light）透明度，0 不显示；位置跟随太阳 */
+  flare?: number
+  /** 夜晚流星 */
+  meteor?: MeteorSpec
 }
 
 export interface TileSpec {
+  /** 贴图（默认 rain = 原版雨丝 tile） */
+  tex?: TileTextureKey
   /** 平铺周期（设计单位） */
   period: number
   /** 向下滚动速度（设计单位 / 秒） */
   speed: number
   /** 叠加不透明度 */
   opacity: number
+}
+
+/**
+ * 大幅云带背景（Mica Thunderstorm Main，1840×480 横向无缝）。
+ * 铺在天空之后、程序云场之前，横向平铺并缓慢漂移。
+ */
+export interface BackdropSpec {
+  tex: BackdropKey
+  /** 顶部位置（设计单位，负值在上方） */
+  top: number
+  /** 显示高度（设计单位） */
+  height: number
+  /** 横向平铺周期（设计单位）= height × 贴图宽高比 */
+  period: number
+  /** 水平漂移速度（设计单位/秒） */
+  speed: number
+  opacity: number
+}
+
+/**
+ * 雷暴闪烁层（Mica Thunderstorm Day/Night Flicker 01–06）：
+ * 闪电瞬间叠加在云层之上，随机取帧。
+ */
+export interface FlickerSpec {
+  /** 帧数（day/night 各一套） */
+  frames: number
+  /** 峰值强度 */
+  strength: number
+  /** 闪光中心（屏幕归一化 x / y，y 0=顶） */
+  cx: number
+  cy: number
+  /** 贴图显示边长（按视口高度倍率） */
+  size: number
 }
 
 export interface KeyframesSpec {
@@ -141,6 +195,8 @@ export interface LightningSpec {
   maxGap?: number
   /** 闪光强度倍率，默认 1 */
   strength?: number
+  /** 闪电光束（Bolt-and-Halo）强度，0 不显示，默认 0 */
+  bolt?: number
 }
 
 /** 一种天气场景在某个昼夜形态下的全部渲染参数 */
@@ -154,6 +210,10 @@ export interface WeatherVariant {
   particleTint?: string
   /** 雷暴闪光（有则随机触发） */
   lightning?: LightningSpec
+  /** Mica 云带背景（雷暴主云层） */
+  backdrop?: BackdropSpec
+  /** Mica 雷暴闪烁层 */
+  flicker?: FlickerSpec
 }
 
 export interface SceneSpec {

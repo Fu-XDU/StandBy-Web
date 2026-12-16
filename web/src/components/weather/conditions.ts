@@ -1,14 +1,17 @@
 import type {
+  BackdropSpec,
   CellSpec,
   CloudFieldSpec,
   CloudTextureKey,
   EmitterSpec,
+  FlickerSpec,
   KeyframesSpec,
   LightningSpec,
   SceneKey,
   SceneSpec,
   SkySpec,
   TileSpec,
+  TileTextureKey,
   TimeOfDay,
   WeatherVariant,
 } from './types'
@@ -416,6 +419,20 @@ function dustEmitter(): EmitterSpec {
         emitRange: 1.3,
         xAcc: 90,
       },
+      {
+        name: 'Debris',
+        sprite: 'debris',
+        birthRate: 14,
+        lifetime: 5,
+        velocity: 320,
+        velocityRange: 180,
+        scale: 0.55,
+        scaleRange: 0.35,
+        alpha: 0.3,
+        alphaRange: 0.4,
+        emitRange: 1.25,
+        xAcc: 70,
+      },
     ],
     fade: null,
   }
@@ -425,6 +442,8 @@ interface VariantOpts {
   tiles?: TileSpec[]
   tint?: string
   lightning?: LightningSpec
+  backdrop?: BackdropSpec
+  flicker?: FlickerSpec
 }
 
 const variant = (s: SkySpec, clouds: CloudFieldSpec[], emitter: EmitterSpec, opts: VariantOpts = {}): WeatherVariant => ({
@@ -434,9 +453,22 @@ const variant = (s: SkySpec, clouds: CloudFieldSpec[], emitter: EmitterSpec, opt
   emitter,
   particleTint: opts.tint,
   lightning: opts.lightning,
+  backdrop: opts.backdrop,
+  flicker: opts.flicker,
 })
 
-const rainTile = (opacity: number, speed = 625): TileSpec[] => [{ period: 375, speed, opacity }]
+const tile = (tex: TileTextureKey, period: number, speed: number, opacity: number): TileSpec => ({
+  tex,
+  period,
+  speed,
+  opacity,
+})
+/** caml 原版雨丝 tile */
+const rainTile = (opacity: number, speed = 625): TileSpec[] => [tile('rain', 375, speed, opacity)]
+/** Mica Raindrop-Tile-Light：稀疏雨滴层 */
+const dropsTile = (opacity: number, speed = 220): TileSpec => tile('drops', 300, speed, opacity)
+/** Mica Snow-Tile-One：稀疏雪点层 */
+const snowTile = (opacity: number, speed = 90): TileSpec => tile('snowtile', 320, speed, opacity)
 
 // ─────────────────────────────────────────────────────────────
 // 16 个天气场景 × day / night
@@ -460,6 +492,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#050914'], [0.5, '#0d1628'], [1, '#1b2a44']], 0.03, {
         stars: 1,
         moon: { x: 0.74, y: 0.16, radius: 0.05, intensity: 1 },
+        meteor: { minGap: 5, maxGap: 11, strength: 0.9 },
       }),
       [c('field004', 0.2, 6, 0.22, '#16203a', '#33405f', 0.1, { taper: 0.52, soft: 0.26 })],
       emptyEmitter(),
@@ -552,7 +585,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.65, 16, 0.5, '#708295', '#cdd6de', 0.8, { taper: 0.44, soft: 0.24 }),
       ],
       rainEmitter(0.35, 0.85),
-      { tiles: rainTile(0.02), tint: '#e6edf5' },
+      { tiles: [...rainTile(0.02), dropsTile(0.42, 170)], tint: '#e6edf5' },
     ),
     night: variant(
       sky([[0, '#111824'], [0.4, '#202a39'], [1, '#3a4657']], 0.02),
@@ -561,7 +594,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.65, 16, 0.5, '#263142', '#66758b', 0.8, { taper: 0.44, soft: 0.24 }),
       ],
       rainEmitter(0.35, 0.85),
-      { tiles: rainTile(0.018), tint: '#b9c7dc' },
+      { tiles: [...rainTile(0.018), dropsTile(0.38, 170)], tint: '#b9c7dc' },
     ),
   },
   rain: {
@@ -575,7 +608,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.55, 14, 0.55, '#42556a', '#b6c6d5', 0.92, { taper: 0.42, soft: 0.24 }),
       ],
       rainEmitter(1),
-      { tiles: rainTile(0.04) },
+      { tiles: [...rainTile(0.04), dropsTile(0.5, 230)] },
     ),
     night: variant(
       sky([[0, '#101722'], [0.38, '#1e2837'], [0.76, '#334052'], [1, '#495568']], 0.04),
@@ -584,7 +617,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.55, 14, 0.55, '#182131', '#617089', 0.92, { taper: 0.42, soft: 0.24 }),
       ],
       rainEmitter(1),
-      { tiles: rainTile(0.035), tint: '#c3d0e4' },
+      { tiles: [...rainTile(0.035), dropsTile(0.46, 230)], tint: '#c3d0e4' },
     ),
   },
   heavyRain: {
@@ -598,7 +631,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field003', 0.72, 28, 0.72, '#243241', '#93a5b7', 0.95, { taper: 0.46, soft: 0.24 }),
       ],
       heavyRainEmitter(1),
-      { tiles: rainTile(0.7182241678238 * 0.1199999973178, 375 / 0.4) },
+      { tiles: [...rainTile(0.7182241678238 * 0.1199999973178, 375 / 0.4), dropsTile(0.68, 300)] },
     ),
     night: variant(
       sky([[0, '#080d15'], [0.4, '#151f2d'], [0.78, '#27354a'], [1, '#3a475b']], 0.03),
@@ -607,7 +640,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field003', 0.72, 28, 0.72, '#101a28', '#48586e', 0.95, { taper: 0.46, soft: 0.24 }),
       ],
       heavyRainEmitter(1),
-      { tiles: rainTile(0.08, 375 / 0.4), tint: '#b8c7dc' },
+      { tiles: [...rainTile(0.08, 375 / 0.4), dropsTile(0.62, 300)], tint: '#b8c7dc' },
     ),
   },
   thunderstorm: {
@@ -622,9 +655,11 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       ],
       thunderEmitter(),
       {
-        tiles: rainTile(0.075, 375 / 0.4),
+        tiles: [...rainTile(0.075, 375 / 0.4), dropsTile(0.55, 280)],
         tint: '#cfd9ea',
-        lightning: { minGap: 3.5, maxGap: 9, strength: 1 },
+        lightning: { minGap: 3.5, maxGap: 9, strength: 1, bolt: 1.1 },
+        backdrop: { tex: 'stormDay', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
+        flicker: { frames: 6, strength: 1.3, cx: 0.5, cy: 0.26, size: 1.15 },
       },
     ),
     night: variant(
@@ -635,9 +670,11 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       ],
       thunderEmitter(),
       {
-        tiles: rainTile(0.07, 375 / 0.4),
+        tiles: [...rainTile(0.07, 375 / 0.4), dropsTile(0.5, 280)],
         tint: '#b4c3db',
-        lightning: { minGap: 3, maxGap: 8, strength: 1.1 },
+        lightning: { minGap: 3, maxGap: 8, strength: 1.1, bolt: 1.3 },
+        backdrop: { tex: 'stormNight', top: -30, height: 460, period: 1763, speed: 7, opacity: 0.95 },
+        flicker: { frames: 6, strength: 1.55, cx: 0.5, cy: 0.26, size: 1.15 },
       },
     ),
   },
@@ -652,7 +689,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.66, 16, 0.6, '#6a7b8e', '#d2dbe3', 0.85, { taper: 0.44, soft: 0.24 }),
       ],
       sleetEmitter(1),
-      { tiles: rainTile(0.025), tint: '#eef3fa' },
+      { tiles: [...rainTile(0.025), dropsTile(0.32, 190), snowTile(0.34, 80)], tint: '#eef3fa' },
     ),
     night: variant(
       sky([[0, '#0f1622'], [0.5, '#212b3b'], [1, '#384456']], 0.02),
@@ -661,7 +698,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.66, 16, 0.6, '#202a3c', '#65748b', 0.85, { taper: 0.44, soft: 0.24 }),
       ],
       sleetEmitter(1),
-      { tiles: rainTile(0.022), tint: '#d5dfee' },
+      { tiles: [...rainTile(0.022), dropsTile(0.28, 190), snowTile(0.3, 80)], tint: '#d5dfee' },
     ),
   },
   snow: {
@@ -675,6 +712,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field003', 0.37, 18, 0.7, '#8694a6', '#edf2f7', 0.9, { taper: 0.42, soft: 0.21 }),
       ],
       snowEmitter(1),
+      { tiles: [snowTile(0.55, 85)] },
     ),
     night: variant(
       sky([[0, '#161b2a'], [0.5, '#1b2133'], [1, '#232b41']], 0.02),
@@ -684,7 +722,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field001', 0.71, 30, 0.3, '#131827', '#3b4458', 0.9, { taper: 0.38, soft: 0.19 }),
       ],
       snowEmitter(1),
-      { tint: '#dfe7ff' },
+      { tint: '#dfe7ff', tiles: [snowTile(0.5, 85)] },
     ),
   },
   heavySnow: {
@@ -698,6 +736,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.68, 18, 0.9, '#566475', '#d5dde6', 0.98, { taper: 0.46, soft: 0.22 }),
       ],
       snowEmitter(1.7, 1.15),
+      { tiles: [snowTile(0.72, 110)] },
     ),
     night: variant(
       sky([[0, '#0d111c'], [0.5, '#181f2f'], [1, '#252f44']], 0.01),
@@ -706,7 +745,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         c('field006', 0.68, 18, 0.9, '#101623', '#4a566b', 0.98, { taper: 0.46, soft: 0.22 }),
       ],
       snowEmitter(1.7, 1.15),
-      { tint: '#cdd8f0' },
+      { tint: '#cdd8f0', tiles: [snowTile(0.68, 110)] },
     ),
   },
   fog: {
@@ -796,8 +835,9 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Hot',
     day: variant(
       sky([[0, '#2e6ec5'], [0.42, '#66a0e2'], [0.78, '#e2cfa9'], [1, '#f5e4c4']], 0.12, {
-        sun: { x: 0.5, y: 0.12, radius: 0.045, color: '#fff0b4', intensity: 1.15 },
-        rays: 0.42,
+        sun: { x: 0.5, y: 0.12, radius: 0.03, color: '#fff0b4', intensity: 0.85 },
+        rays: 0.1,
+        flare: 0.05,
       }),
       [c('field004', 0.15, 6, 0.35, '#d7d2c0', '#fffaf0', 0.2, { taper: 0.5, soft: 0.28 })],
       emptyEmitter(),
@@ -806,6 +846,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#181326'], [0.5, '#2a1f34'], [1, '#4a3036']], 0.05, {
         stars: 0.75,
         moon: { x: 0.76, y: 0.15, radius: 0.045, intensity: 1 },
+        meteor: { minGap: 7, maxGap: 14, strength: 0.7 },
       }),
       [c('field004', 0.15, 6, 0.3, '#241c2e', '#4a3d52', 0.14, { taper: 0.5, soft: 0.28 })],
       emptyEmitter(),
@@ -827,6 +868,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#091120'], [0.5, '#142338'], [1, '#243a54']], 0.02, {
         stars: 1,
         moon: { x: 0.71, y: 0.18, radius: 0.045, intensity: 1 },
+        meteor: { minGap: 6, maxGap: 12, strength: 0.85 },
       }),
       [c('field004', 0.45, 7, 0.35, '#172338', '#364a66', 0.2, { taper: 0.5, soft: 0.26 })],
       emptyEmitter(),
