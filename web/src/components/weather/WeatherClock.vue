@@ -41,6 +41,23 @@
       </div>
 
       <div class="weather-dev-sec">云与降水（cloud / pop / precip）</div>
+      <div class="weather-dev-row">
+        <span class="lbl">降水强度</span>
+        <span class="val weather-dev-precip">{{ precipPct !== null ? `${precipPct}%` : '—' }}</span>
+      </div>
+      <div class="weather-dev-row">
+        <span class="lbl">彩虹</span>
+        <button
+          type="button"
+          class="weather-dev-toggle"
+          :class="{ on: rainbowOn }"
+          @pointerdown.stop
+          @click.stop="rainbowOn = !rainbowOn"
+        >
+          {{ rainbowOn ? '开' : '关' }}
+        </button>
+        <span class="weather-dev-hint">{{ rainbowPossible ? '当前场景可显示' : '仅多云/小雨/雨/雨夹雪白天' }}</span>
+      </div>
       <label class="weather-dev-row">
         <span class="lbl">云量</span>
         <input v-model.number="coverPct" type="range" min="0" max="100" step="1" aria-label="云量" @pointerdown.stop />
@@ -231,7 +248,7 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
-import { TIME_OF_DAY_KEYS, isSceneKey, isTimeOfDay } from './conditions'
+import { SCENES, TIME_OF_DAY_KEYS, isSceneKey, isTimeOfDay } from './conditions'
 import {
   DEFAULT_WEATHER_PARAMS,
   POLLUTANT_OPTIONS,
@@ -321,6 +338,11 @@ const moonsetH = ref(resolveNumber('moonset', DEFAULT_WEATHER_PARAMS.moonset, 0,
 const moonIndex = ref(Math.round(resolveNumber('moon', DEFAULT_WEATHER_PARAMS.moonPhase, 0, 1) * 28) % 28)
 const moonPhase = computed(() => moonIndex.value / 28)
 const moonIllumPct = computed(() => Math.round(moonIlluminationOf(moonPhase.value) * 100))
+// 彩虹开关默认关闭；仅当当前场景/昼夜的 sky.rainbow > 0 时开启才会显示
+const rainbowOn = ref(resolveNumber('rainbow', 0, 0, 1) >= 1)
+const rainbowPossible = computed(() => (SCENES[condition.value][tod.value].sky.rainbow ?? 0) > 0)
+// 当前天气码的降水强度百分比（大雨 30 / 暴雨 60 / 特大暴雨 90 / 暴雪 85…）
+const precipPct = computed(() => QWEATHER_BY_CODE[code.value]?.precipPct ?? null)
 
 // URL 显式给了时间但没给 tod：由时间 + 日出日落推昼夜
 if (new URLSearchParams(window.location.search).has('time') && !new URLSearchParams(window.location.search).has('tod')) {
@@ -343,6 +365,8 @@ const weatherParams = computed<WeatherParams>(() => ({
   moonset: moonsetH.value,
   moonPhase: moonPhase.value,
   moonIllumination: null,
+  rainbow: rainbowOn.value,
+  precipPct: precipPct.value,
 }))
 
 function putNum(url: URL, key: string, value: number, def: number, digits: number): void {
@@ -376,6 +400,8 @@ function syncUrl(): void {
   putNum(url, 'moonrise', moonriseH.value, DEFAULT_WEATHER_PARAMS.moonrise, 2)
   putNum(url, 'moonset', moonsetH.value, DEFAULT_WEATHER_PARAMS.moonset, 2)
   putNum(url, 'moon', moonPhase.value, DEFAULT_WEATHER_PARAMS.moonPhase, 4)
+  if (rainbowOn.value) url.searchParams.set('rainbow', '1')
+  else url.searchParams.delete('rainbow')
   history.replaceState(null, '', url)
 }
 
@@ -413,6 +439,7 @@ watch(
     moonriseH,
     moonsetH,
     moonIndex,
+    rainbowOn,
   ],
   () => syncUrl(),
 )
@@ -572,6 +599,31 @@ onBeforeUnmount(() => {
   text-align: right;
   font-variant-numeric: tabular-nums;
   opacity: 0.9;
+  white-space: nowrap;
+}
+
+.weather-dev-toggle {
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.weather-dev-toggle.on {
+  background: #fff;
+  border-color: #fff;
+  color: #1c2733;
+  font-weight: 600;
+}
+
+.weather-dev-hint {
+  font-size: 10px;
+  opacity: 0.55;
   white-space: nowrap;
 }
 </style>

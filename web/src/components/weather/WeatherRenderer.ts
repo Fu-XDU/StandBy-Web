@@ -17,6 +17,7 @@ import { BASE_SCALE, CLOUD_HEIGHT, CLOUD_TOP, DH, DW, SCENES } from './condition
 import {
   DEFAULT_WEATHER_PARAMS,
   POLLUTANT_VEIL_RGB,
+  PRECIP_REF_PCT,
   aqiVeilAmount,
   isPrecipScene,
   moonIlluminationOf,
@@ -295,6 +296,9 @@ export class WeatherRenderer {
   private windVy = 0
   private cloudWind = 0
   private precipMul = 1
+  /** 降水强度对粒子透明度与平铺层的倍率（基准强度 1.0 时均为 1，不改变既有画面） */
+  private alphaMul = 1
+  private tileMul = 1
   private runtimeVeils: { color: [number, number, number]; amount: number }[] = []
   private sunDim = 1
   private starDim = 1
@@ -633,13 +637,22 @@ export class WeatherRenderer {
     this.windVy = dy * ws * 5
     this.cloudWind = dx * ws * 2.5
 
-    this.precipMul = isPrecipScene(this.curKey)
-      ? Math.min(
-          1.9,
-          (0.35 + 0.65 * clamp01(pr.pop / 100)) *
-            (1 + Math.min(Math.max(pr.precip, 0), 20) * 0.04),
-        )
-      : 1
+    // 降水强度 = 天气码降水量百分比（相对场景基准）× 运行时 pop / precip
+    if (isPrecipScene(this.curKey)) {
+      const ref = PRECIP_REF_PCT[this.curKey] ?? 50
+      const codeMul =
+        pr.precipPct != null ? Math.min(2.4, Math.max(0.08, pr.precipPct / ref)) : 1
+      const popFactor = 0.35 + 0.65 * clamp01(pr.pop / 100)
+      const precipFactor = 1 + Math.min(Math.max(pr.precip, 0), 20) * 0.04
+      const intensity = codeMul * popFactor * precipFactor
+      this.precipMul = Math.min(2.4, intensity)
+      this.alphaMul = 0.55 + 0.45 * Math.min(1, intensity)
+      this.tileMul = 0.3 + 0.7 * Math.min(2, intensity)
+    } else {
+      this.precipMul = 1
+      this.alphaMul = 1
+      this.tileMul = 1
+    }
 
     const night = this.curTod === 'night'
     const veils: { color: [number, number, number]; amount: number }[] = []
@@ -1067,7 +1080,10 @@ export class WeatherRenderer {
             b.data[o] = p.x
             b.data[o + 1] = p.y
             b.data[o + 2] = p.s
-            b.data[o + 3] = p.a * (em.fade ? fadeAt(p.x, p.y, em.fade, this.ww, this.vhd) : 1)
+            b.data[o + 3] =
+              p.a *
+              this.alphaMul *
+              (em.fade ? fadeAt(p.x, p.y, em.fade, this.ww, this.vhd) : 1)
             b.count++
             n++
           }
@@ -1221,8 +1237,8 @@ export class WeatherRenderer {
     // 4) VFX 云层
     this.drawClouds(flash)
 
-    // 4.2) 彩虹（Mica Rainbow 拼接图，画在云层之后、降水之前）
-    if (sky.rainbow && sky.rainbow > 0) this.drawRainbow(sky.rainbow)
+    // 4.2) 彩虹（Mica Rainbow 拼接图，画在云层之后、降水之前；默认关闭，需显式开启开关）
+    if (this.params.rainbow && sky.rainbow && sky.rainbow > 0) this.drawRainbow(sky.rainbow)
 
     // 4.5) 雷暴闪烁层 + 闪电光束 + 散云闪光（加色，盖在云层之上）
     if (this.cond.flicker && flash > 0.015) {
@@ -1263,7 +1279,7 @@ export class WeatherRenderer {
         gl.bindTexture(gl.TEXTURE_2D, tex.tiles[t.tex ?? 'rain'])
         gl.uniform1f(this.uTile.period, t.period)
         gl.uniform1f(this.uTile.scroll, (this.simT * t.speed) % t.period)
-        gl.uniform1f(this.uTile.opacity, t.opacity)
+        gl.uniform1f(this.uTile.opacity, clamp01(t.opacity * this.tileMul))
         gl.drawArrays(gl.TRIANGLES, 0, 3)
       }
     }

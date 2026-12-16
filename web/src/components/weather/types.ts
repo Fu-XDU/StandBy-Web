@@ -37,6 +37,10 @@ export interface WeatherParams {
   moonPhase: number
   /** 月亮照明度 %（moonPhase[].illumination）；null 时由 moonPhase 推算 */
   moonIllumination: number | null
+  /** 彩虹显示开关（默认关闭；仅多云/小雨/雨/雨夹雪白天场景具备彩虹条件） */
+  rainbow: boolean
+  /** 当前天气码对应的降水强度百分比 0..100（如大雨 30、暴雨 60、特大暴雨 90）；null = 非降水场景 */
+  precipPct: number | null
 }
 
 /** 支持的天气场景（对应 Apple caml 场景族，白天/夜晚各一套参数） */

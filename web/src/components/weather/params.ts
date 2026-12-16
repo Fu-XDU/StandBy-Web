@@ -21,6 +21,22 @@ export const DEFAULT_WEATHER_PARAMS: WeatherParams = {
   moonset: 6,
   moonPhase: 0.5,
   moonIllumination: null,
+  rainbow: false,
+  precipPct: null,
+}
+
+/**
+ * 各降水场景的基准降水强度百分比：天气码的 precipPct 除以它得到场景发射器倍率。
+ * 取值为该场景「既有画面（1.0×）」对应的降水档位，保证基准码切换后观感连续。
+ */
+export const PRECIP_REF_PCT: Partial<Record<SceneKey, number>> = {
+  drizzle: 15,
+  rain: 40,
+  heavyRain: 80,
+  thunderstorm: 50,
+  sleet: 35,
+  snow: 40,
+  heavySnow: 75,
 }
 
 /** 降水场景（pop / precip 只对它们缩放降水强度） */
