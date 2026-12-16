@@ -2,8 +2,9 @@
   <div ref="rootEl" class="weather-clock">
     <WeatherBackground ref="background" :view="preview.view" :active="active" contained />
 
-    <!-- 信息层在背景之上。后续天气数据展示挂在这里，只读 preview.view。 -->
-    <div class="weather-info" />
+    <div class="weather-info" :style="{ opacity: displayOpacity(brightness) }">
+      <WeatherInfo :view="preview.view" :digits="digits" />
+    </div>
 
     <WeatherDevPanel v-if="isDev" :ready="background?.ready === true" @meteor="background?.triggerMeteor()" />
   </div>
@@ -29,6 +30,7 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
 import WeatherDevPanel from './WeatherDevPanel.vue'
+import WeatherInfo from './WeatherInfo.vue'
 import { useWeatherPreview } from './useWeatherPreview'
 
 defineProps<{
@@ -82,5 +84,6 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 1;
   pointer-events: none;
+  container-type: size;
 }
 </style>
