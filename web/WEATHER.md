@@ -52,6 +52,8 @@ src/components/weather/
 2. `WeatherClock` 里的 `.weather-info` 留给天气数据展示（气温、天气文案、日出等），不要写进渲染器。
 3. `WeatherDevPanel` 只在开发模式出现。接入和风后，在 `WeatherClock` 里把 `preview.view` 换成接口映射出的 `WeatherView`；面板仍可在开发时覆盖这份视图。映射入口是 `buildWeatherView()`。
 
+和风 HTTP 客户端在 `src/lib/qweather/`，和页面分开。`new QWeather({ host, key })` 后按命名空间调用：`geo.cityLookup`、`weather.hourly`、`weather.daily`、`minutely.precipitation`、`air.current`、`astronomy.sun`、`astronomy.moon`、`astronomy.solarElevation`。浏览器直接请求和风的 API Host。新增接口时写查询类型并用客户端的 `request` 发 GET，再挂到对应命名空间。
+
 「设计画布 → 视口」约定：`conditions.ts` 的 `DW = 640`、`DH = 1136`。`BASE_SCALE = 0.8` 固定缩放，窗口大小只决定露出多少内容。纵向围绕设计画布中线，变高时上下一起露出、变矮时上下一起裁掉，顶边停在云层顶 `CLOUD_TOP`。
 
 ## 3. 渲染管线（WeatherRenderer.draw）
@@ -191,7 +193,7 @@ npm run dev   # 默认 vite 开发服务，可用 --port 5199
 
 ## 10. 未完成与后续建议
 
-1. **真实 API 接入**：在 `WeatherClock` 用和风实况 / 逐小时 / 空气质量 / 日出日落 / 月相填一份 `WeatherView`（`buildWeatherView`），替换现在的 `preview.view`。信息层挂到 `.weather-info`，只读同一份视图。请求走服务端代理或用户自填 key，避免在前端泄露 key。
+1. **真实 API 接入**：客户端已支持城市搜索、逐小时/每日预报、分钟级降水、实时空气质量、日出日落、月相和太阳高度角（`src/lib/qweather`）。接下来用这些结果经 `buildWeatherView` 填 `WeatherView`。信息层挂到 `.weather-info`。请求走服务端代理或用户自填 API KEY，避免在前端泄露凭据。
 2. **夜间天气码图标**：和风天气码有 day/night 两套图标（如 100 晴 vs 150 晴夜等），当前 `qweather.ts` 只有白天码；接入时需按夜间图标码映射到同场景的 night 形态。
 3. **时间自动推进**：目前 `time` 是手调静态值；实时场景下需要按系统时间推进太阳/月亮/昼夜切换（注意 `weatherTodFor` 与 `sunArc`/`effectiveMoon` 已按 `params.time` 计算，只需定期更新 time）。
 4. **云层调整**：优先调整云量与配色；修改共享模板会同时影响多个天气码，需对照 300–304 原始观感。

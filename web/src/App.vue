@@ -7,9 +7,11 @@ import ColorPanel from './components/ColorPanel.vue'
 import SettingsSheet from './components/SettingsSheet.vue'
 import {useGesture} from '@/composables/useGesture'
 import {useClockStyle, CLOCK_TYPES} from '@/composables/useClockStyle'
+import {startWeatherForecast} from '@/composables/useWeatherForecast'
 import {isFullscreenActive, requestAppFullscreen} from '@/utils/fullscreen'
 
 const {clockStyle} = useClockStyle()
+startWeatherForecast()
 
 function locateClockStyle(id: string): { typeIndex: number; styleIndex: number } | null {
   for (let ti = 0; ti < CLOCK_TYPES.length; ti++) {

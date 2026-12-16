@@ -67,6 +67,10 @@
 
       <div class="divider"/>
 
+      <WeatherSettings />
+
+      <div class="divider"/>
+
       <div class="setting-row">
         <span class="setting-label">远程控制</span>
         <el-switch
@@ -107,6 +111,7 @@
 <script setup lang="ts">
 import {computed, onMounted, ref} from 'vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
+import WeatherSettings from './WeatherSettings.vue'
 import {triggerRemoteSync, useFloatConfig} from '@/composables/useFloatConfig'
 import {
   buildRemoteControlUrl,
