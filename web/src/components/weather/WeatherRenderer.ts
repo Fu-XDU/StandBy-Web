@@ -68,7 +68,6 @@ const MAX_INST = 24576
 /** 星星精灵数量上限 */
 const MAX_STARS = 480
 const STATS_INTERVAL = 0.2
-const STATIC_META: SpriteMeta = { src: '', w: 1, h: 1 }
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const mod1 = (v: number) => {
@@ -190,7 +189,10 @@ export class WeatherRenderer {
     star: WebGLUniformLocation | null
     sun: WebGLUniformLocation | null
     sunColor: WebGLUniformLocation | null
+    rays: WebGLUniformLocation | null
     moon: WebGLUniformLocation | null
+    moonLight: WebGLUniformLocation | null
+    body: WebGLUniformLocation | null
     veil: WebGLUniformLocation | null
     flash: WebGLUniformLocation | null
   }
@@ -233,6 +235,8 @@ export class WeatherRenderer {
     fade: WebGLUniformLocation | null
     opacity: WebGLUniformLocation | null
     tint: WebGLUniformLocation | null
+    cover: WebGLUniformLocation | null
+    density: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
   private readonly uRect: {
@@ -253,7 +257,6 @@ export class WeatherRenderer {
   private readonly cornerBuf: WebGLBuffer | null
   private readonly instBuf: WebGLBuffer | null
   private readonly skyStopsBuf = new Float32Array(6 * 4)
-  private readonly moonInst = new Float32Array(4)
   /** 星星基础数据（x, y, scale, alpha），以及每帧写入的强度缓冲 */
   private readonly starBase = new Float32Array(MAX_STARS * 4)
   private readonly starBuf = new Float32Array(MAX_STARS * 4)
@@ -316,9 +319,9 @@ export class WeatherRenderer {
   private flickerCx = 0.5
   private bolts: { x: number; y: number; size: number }[] = []
   private scatterFlashes: { x: number; y: number; size: number }[] = []
-  /** 流星（屏幕归一化 x、y 与设计单位速度） */
-  private meteor: { x: number; y: number; vx: number; vy: number; age: number; life: number } | null = null
-  private meteorTimer = 0
+  private meteorTimer = Infinity
+  /** 自动流星和手动预览各自独立播放。 */
+  private readonly meteors: { x: number; y: number; vx: number; vy: number; age: number; life: number }[] = []
 
   private cssW = 0
   private cssH = 0
@@ -368,7 +371,10 @@ export class WeatherRenderer {
       star: loc(this.pSky, 'u_star'),
       sun: loc(this.pSky, 'u_sun'),
       sunColor: loc(this.pSky, 'u_sunColor'),
+      rays: loc(this.pSky, 'u_rays'),
       moon: loc(this.pSky, 'u_moon'),
+      moonLight: loc(this.pSky, 'u_moonLight'),
+      body: loc(this.pSky, 'u_body'),
       veil: loc(this.pSky, 'u_veil'),
       flash: loc(this.pSky, 'u_flash'),
     }
@@ -421,6 +427,8 @@ export class WeatherRenderer {
       fade: loc(this.pBackdrop, 'u_fade'),
       opacity: loc(this.pBackdrop, 'u_opacity'),
       tint: loc(this.pBackdrop, 'u_tint'),
+      cover: loc(this.pBackdrop, 'u_cover'),
+      density: loc(this.pBackdrop, 'u_density'),
       tex: loc(this.pBackdrop, 'u_tex'),
     }
 
@@ -620,6 +628,29 @@ export class WeatherRenderer {
     this.cloudShift = Math.min(600, Math.max(-600, dy))
   }
 
+  /** 手动预览不改变自动触发的倒计时。 */
+  triggerMeteor(): void {
+    if (!this.loaded || this.destroyed) return
+    this.spawnMeteor('manual')
+  }
+
+  private spawnMeteor(source: 'manual' | 'auto'): void {
+    const dir = Math.random() < 0.5 ? -1 : 1
+    const speed = Math.min(520 + Math.random() * 220, this.vwd * 0.5, this.vhd * 0.7)
+    // 手动预览靠左，避开右侧开发面板。
+    const x = source === 'manual' ? (dir > 0 ? 0.04 : 0.4) + Math.random() * 0.12 : 0.25 + Math.random() * 0.5
+    const life = 0.85 + Math.random() * 0.35
+    this.meteors.push({
+      x,
+      y: 0.05 + Math.random() * 0.2,
+      vx: dir * speed * 0.85,
+      vy: speed,
+      age: 0,
+      life,
+    })
+    if (source === 'auto') this.meteorTimer = life + this.nextMeteorGap()
+  }
+
   /**
    * 运行时气象参数（对应和风 API 返回字段的手动模拟）：
    * 风速/风向 → 粒子横向漂移 + 云层漂移；气温/湿度/AQI/日出日落 → 大气色罩与天体位置；
@@ -730,14 +761,18 @@ export class WeatherRenderer {
     return { u, elev: Math.sin(Math.PI * u) }
   }
 
-  /** 太阳位置/亮度/色温随时间沿弧线变化（默认 12:00 时与原场景完全一致） */
+  /** 横屏保留可辨认的日月尺寸，窄屏限制直径，避免月落时被裁掉。 */
+  private bodyRadius(radius: number, minPx: number): number {
+    return Math.min(0.055 * this.cssW, Math.max(minPx, radius * this.cssH)) / this.cssH
+  }
+
+  /** 太阳位置/亮度/色温随时间沿弧线变化 */
   private effectiveSun(): {
     x: number
     y: number
     radius: number
     color: [number, number, number]
     intensity: number
-    elev: number
   } | null {
     const s = this.cond.sky.sun
     if (!s) return null
@@ -747,18 +782,17 @@ export class WeatherRenderer {
     return {
       x: Math.min(0.94, Math.max(0.06, s.x + (u - 0.5) * 0.5)),
       y: s.y + (1 - elev) * 0.26,
-      radius: s.radius ?? 0.032,
+      radius: this.bodyRadius(s.radius ?? 0.032, 10),
       color: [
         base[0] + (1.0 - base[0]) * warm,
         base[1] + (0.61 - base[1]) * warm,
         base[2] + (0.35 - base[2]) * warm,
       ],
       intensity: (s.intensity ?? 1) * this.sunDim * (0.45 + 0.55 * elev),
-      elev,
     }
   }
 
-  /** 月亮有效位置/亮度：月升月落窗口 + 月相照明度 + AQI 消光（默认午夜满月与原场景一致） */
+  /** 月亮有效位置/亮度：月升月落窗口 + 月相照明度 + AQI 消光 */
   private effectiveMoon(): {
     x: number
     y: number
@@ -766,14 +800,14 @@ export class WeatherRenderer {
     intensity: number
   } | null {
     const m = this.cond.sky.moon
-    if (!m || !this.moonUp) return null
-    const illumF = clamp01((this.moonIllum - 0.02) / 0.1)
+    if (!m || !this.moonUp || this.moonPhaseIdx === 0) return null
+    const illumF = clamp01(this.moonIllum / 0.05)
     if (illumF <= 0.01) return null
     const elev = Math.sin(Math.PI * this.moonU)
     return {
       x: Math.min(0.94, Math.max(0.06, m.x + (this.moonU - 0.5) * 0.5)),
       y: m.y + (1 - elev) * 0.26,
-      radius: m.radius ?? 0.045,
+      radius: this.bodyRadius(m.radius ?? 0.026, 15),
       intensity: (m.intensity ?? 1) * this.moonDim * (0.35 + 0.65 * elev) * illumF,
     }
   }
@@ -879,13 +913,13 @@ export class WeatherRenderer {
     this.flickerT = 0
     this.bolts = []
     this.scatterFlashes = []
-    this.meteor = null
+    this.meteors.length = 0
+    this.meteorTimer = Infinity // 预热期间不生成流星
     this.cloudDrift = 0
     this.buildStars()
     this.deriveRuntime()
     const l = this.cond.lightning
     this.flashTimer = l ? (l.minGap ?? 3) * (0.4 + Math.random() * 0.6) : 0
-    this.meteorTimer = this.nextMeteorGap()
     this.updateSpan()
     // 预热到稳态（对应 caml 里 beginTime=-100/-30 的作用）
     const steps = Math.round((this.cond.emitter.prewarm || 2) * 60)
@@ -895,7 +929,6 @@ export class WeatherRenderer {
     this.flickerT = 0
     this.bolts = []
     this.scatterFlashes = []
-    this.meteor = null
     this.meteorTimer = this.nextMeteorGap()
   }
 
@@ -905,19 +938,11 @@ export class WeatherRenderer {
     this.starCount = n
     for (let i = 0; i < n; i++) {
       const o = i * 4
-      this.starBase[o] = Math.random() * this.vwd
+      this.starBase[o] = Math.random() * this.vwd - this.ox / this.scale
       this.starBase[o + 1] = Math.random() * this.vhd * 0.92
       this.starBase[o + 2] = 0.45 + Math.pow(Math.random(), 2) * 1.15
       this.starBase[o + 3] = 0.28 + Math.random() * 0.52
     }
-  }
-
-  private nextMeteorGap(): number {
-    const m = this.cond.sky.meteor
-    if (!m) return 0
-    const min = m.minGap ?? 5
-    const max = m.maxGap ?? 12
-    return min + Math.random() * Math.max(0, max - min)
   }
 
   private frame = (now: number): void => {
@@ -987,36 +1012,23 @@ export class WeatherRenderer {
     if (this.flash > 0) this.flickerT += dt
   }
 
-  private updateMeteor(dts: number): void {
+  private nextMeteorGap(): number {
     const spec = this.cond.sky.meteor
-    if (!spec) {
-      this.meteor = null
-      return
+    if (!spec) return Infinity
+    const min = spec.minGap ?? 5
+    return min + Math.random() * ((spec.maxGap ?? 12) - min)
+  }
+
+  private updateMeteors(dt: number): void {
+    for (let i = this.meteors.length - 1; i >= 0; i--) {
+      const m = this.meteors[i]!
+      m.age += dt
+      m.x += (m.vx * dt) / this.vwd
+      m.y += (m.vy * dt) / this.vhd
+      if (m.age >= m.life) this.meteors.splice(i, 1)
     }
-    const m = this.meteor
-    if (m) {
-      m.age += dts
-      m.x += (m.vx * dts) / this.vwd
-      m.y += (m.vy * dts) / this.vhd
-      if (m.age >= m.life) {
-        this.meteor = null
-        this.meteorTimer = this.nextMeteorGap()
-      }
-      return
-    }
-    this.meteorTimer -= dts
-    if (this.meteorTimer <= 0) {
-      const dir = Math.random() < 0.5 ? -1 : 1
-      const speed = 520 + Math.random() * 220
-      this.meteor = {
-        x: 0.25 + Math.random() * 0.5,
-        y: 0.05 + Math.random() * 0.2,
-        vx: dir * speed * 0.85,
-        vy: speed,
-        age: 0,
-        life: 0.85 + Math.random() * 0.35,
-      }
-    }
+    this.meteorTimer -= dt
+    if (this.meteorTimer <= 0) this.spawnMeteor('auto')
   }
 
   private step(dt: number): number {
@@ -1027,7 +1039,7 @@ export class WeatherRenderer {
     this.simT += dts
     this.cloudDrift += this.cloudWind * dts
     this.updateLightning(dts)
-    this.updateMeteor(dts)
+    this.updateMeteors(dt)
     for (const b of this.batches.values()) b.count = 0
     const waveAx = em.wave ? em.wave.force * Math.sin(2 * Math.PI * em.wave.frequency * this.simT) : 0
     let n = 0
@@ -1112,10 +1124,8 @@ export class WeatherRenderer {
     const moonEff = this.effectiveMoon()
     const veil = this.composeVeil(sky.veil)
     const starEff = clamp01(sky.stars ?? 0) * this.starDim
-    const sunElevK = sunEff ? 0.45 + 0.55 * sunEff.elev : 1
-    const raysEff = (sky.rays ?? 0) * sunElevK
 
-    // 1) 天空（渐变 + 太阳/月亮光晕 + 星空 + 雾霾罩 + 闪电）
+    // 1) 天空（渐变 + 日月及其光晕 + 星空 + 雾霾罩 + 闪电）
     {
       const st = sky.stops
       this.skyStopsBuf.fill(0)
@@ -1143,13 +1153,18 @@ export class WeatherRenderer {
         sunEff?.color[1] ?? 0.95,
         sunEff?.color[2] ?? 0.8,
       )
+      gl.uniform1f(this.uSky.rays, sky.rays ?? 0)
       gl.uniform4f(
         this.uSky.moon,
         moonEff?.x ?? 0,
         moonEff?.y ?? 0,
-        moonEff?.radius ?? 0.045,
+        moonEff?.radius ?? 0.026,
         moonEff?.intensity ?? 0,
       )
+      gl.uniform1f(this.uSky.moonLight, (this.moonPhaseIdx < 14 ? 1 : -1) * (1 - this.moonIllum))
+      gl.uniform1i(this.uSky.body, 0)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, moonEff ? tex.moonPhases[this.moonPhaseIdx]! : tex.rays)
       gl.uniform4f(this.uSky.veil, veil.rgb[0], veil.rgb[1], veil.rgb[2], veil.amount)
       gl.uniform1f(this.uSky.flash, flash)
       gl.bindVertexArray(null)
@@ -1159,7 +1174,7 @@ export class WeatherRenderer {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
-    // 1.5) 背景辉光（Mica Background-Glow，整屏柔光，画在太阳/云层之前）
+    // 1.5) 背景辉光（Mica Background-Glow，整屏柔光）
     if (sky.bgGlow && sky.bgGlow.opacity > 0) {
       gl.useProgram(this.pOverlay)
       gl.uniform1i(this.uOverlay.tex, 0)
@@ -1170,47 +1185,27 @@ export class WeatherRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
 
-    // 2) 太阳光线叠加（加色）
-    if (raysEff > 0) {
-      gl.useProgram(this.pOverlay)
-      gl.uniform1i(this.uOverlay.tex, 0)
-      gl.uniform1f(this.uOverlay.opacity, raysEff)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, tex.rays)
-      gl.bindVertexArray(null)
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-    }
-
-    // 2.5) 镜头光斑（加色，跟随太阳位置）
+    // 2) 镜头光斑（加色，跟随太阳位置）
     if (sky.flare && sky.flare > 0 && sunEff) {
       const wDesign = 0.92 * this.vwd
       const hDesign = (wDesign * 192) / 768
-      this.drawGlow(tex.flare, sunEff.x, sunEff.y + 0.03, wDesign, hDesign, sky.flare * sunElevK, 0)
+      this.drawGlow(tex.flare, sunEff.x, sunEff.y, wDesign, hDesign, sky.flare * sunEff.intensity, 0)
     }
 
-    // 3) 月亮贴图（在云层后面；按 API 月相选 moonPhase0..27 贴图）
-    if (moonEff) {
-      const wx = (moonEff.x * this.cssW - this.ox) / this.scale
-      const wy = moonEff.y * this.vhd
-      this.moonInst[0] = wx
-      this.moonInst[1] = wy
-      this.moonInst[2] = moonEff.radius * 2 * this.vhd
-      this.moonInst[3] = moonEff.intensity
-      const phaseTex = tex.moonPhases[this.moonPhaseIdx] ?? tex.moonPhases[14]!
-      this.drawSpriteBatch(phaseTex, STATIC_META, this.moonInst.subarray(0, 4), 1, [1, 1, 1])
-    }
-
-    // 3.2) 星星精灵（Star-Frames 8 帧闪烁，加色，位于云层之后）
+    // 3) 星星精灵（Star-Frames 8 帧闪烁，加色），靠近月面时淡出
     if (starEff > 0 && this.starCount > 0) {
-      const k = starEff
+      const mx = moonEff ? moonEff.x * this.vwd - this.ox / this.scale : 0
+      const my = moonEff ? moonEff.y * this.vhd : 0
+      const mr = moonEff ? moonEff.radius * this.vhd : 0
       for (let i = 0; i < this.starCount; i++) {
         const o = i * 4
+        const visibility = mr > 0
+          ? clamp01(Math.hypot(this.starBase[o]! - mx, this.starBase[o + 1]! - my) / mr - 1.1)
+          : 1
         this.starBuf[o] = this.starBase[o]!
         this.starBuf[o + 1] = this.starBase[o + 1]!
         this.starBuf[o + 2] = this.starBase[o + 2]!
-        this.starBuf[o + 3] = this.starBase[o + 3]! * k
+        this.starBuf[o + 3] = this.starBase[o + 3]! * starEff * visibility
       }
       this.drawSpriteBatch(
         tex.of.star,
@@ -1222,22 +1217,21 @@ export class WeatherRenderer {
       )
     }
 
-    // 3.5) 流星（晴朗夜晚偶发，加色）
-    if (this.meteor) {
-      const m = this.meteor
-      const t = clamp01(m.age / m.life)
-      const fade = Math.sin(Math.PI * t)
-      const len = 240 * (0.85 + 0.15 * fade)
-      const w = (len * 28) / 128
-      const rot = Math.atan2(-m.vx, m.vy)
-      this.drawGlow(tex.meteor, m.x, m.y, w, len, fade * (sky.meteor?.strength ?? 0.85) * 1.15, rot)
-    }
-
-    // 3.8) Mica 雷暴云带（散云 + 主云带，铺在程序云之前）
+    // 3.8) 雷暴专用云带（铺在程序云之前）
     this.drawBackdrops()
 
     // 4) VFX 云层
     this.drawClouds(flash)
+
+    // 4.1) 流星画在云层之上，厚云场景也能手动预览。
+    for (const m of this.meteors) {
+      const t = clamp01(m.age / m.life)
+      const fade = Math.sin(Math.PI * t)
+      const len = 240 * (0.85 + 0.15 * fade)
+      const w = len * 0.055
+      const rot = Math.atan2(-m.vx, m.vy)
+      this.drawGlow(tex.meteor, m.x, m.y, w, len, fade * (sky.meteor?.strength ?? 0.85) * 1.15, rot)
+    }
 
     // 4.2) 彩虹（Mica Rainbow 拼接图，画在云层之后、降水之前；默认关闭，需显式开启开关）
     if (this.params.rainbow && sky.rainbow && sky.rainbow > 0) this.drawRainbow(sky.rainbow)
@@ -1326,7 +1320,9 @@ export class WeatherRenderer {
       (wDesign * this.scale * 0.5) / this.cssW,
       (hDesign * this.scale * 0.5) / this.cssH,
     )
-    gl.uniform1f(this.uGlow.rot, rot)
+    // UV 已分别除以宽高，旋转时补回长宽比，避免细长的流星偏离飞行方向。
+    const sin = Math.sin(rot)
+    gl.uniform3f(this.uGlow.rot, Math.cos(rot), sin * hDesign / wDesign, sin * wDesign / hDesign)
     gl.uniform1f(this.uGlow.gain, gain)
     gl.uniform1i(this.uGlow.tex, 0)
     gl.activeTexture(gl.TEXTURE0)
@@ -1337,7 +1333,7 @@ export class WeatherRenderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
   }
 
-  /** Mica 云带（按数组顺序叠：先散云/底层云再主云带），横向平铺、随云高滑杆整体平移，按云量缩放 */
+  /** Mica 云带：横向平铺，覆盖图与贴图一起漂移。 */
   private drawBackdrops(): void {
     const list = this.cond.backdrops
     const tex = this.tex
@@ -1349,13 +1345,17 @@ export class WeatherRenderer {
     gl.uniform2f(this.uBackdrop.vp, this.cssW, this.cssH)
     gl.uniform3f(this.uBackdrop.map, this.scale, this.ox, this.oy)
     gl.uniform1i(this.uBackdrop.tex, 0)
+    gl.uniform1f(this.uBackdrop.cover, cover)
+    gl.uniform1i(this.uBackdrop.density, 1)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, tex.clouds.field006)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindVertexArray(null)
     for (const b of list) {
       const offset = mod1((this.simT * b.speed + this.cloudDrift) / b.period)
       gl.uniform4f(this.uBackdrop.rect, b.top + this.cloudShift, b.height, b.period, offset)
       gl.uniform2f(this.uBackdrop.fade, b.fade?.top ?? 0.07, b.fade?.bottom ?? 0.32)
-      gl.uniform1f(this.uBackdrop.opacity, b.opacity * cover)
+      gl.uniform1f(this.uBackdrop.opacity, b.opacity)
       const tint = b.tint ?? [1, 1, 1]
       gl.uniform3f(this.uBackdrop.tint, tint[0], tint[1], tint[2])
       gl.bindTexture(gl.TEXTURE_2D, tex.backdrops[b.tex])

@@ -86,19 +86,12 @@ export interface SpriteMeta {
 /** 平铺纹理键（雨纹用 caml 原版，雨滴/雪点来自 Mica Raindrop-Tile / Snow-Tile） */
 export type TileTextureKey = 'rain' | 'drops' | 'snowtile'
 
-/** Mica 整幅云带贴图键（雷暴散云 / 主云带 / 卷云 / 积云 / 阴云带 / 毛毛雨云带） */
+/** Mica 雷暴散云 / 主云带 */
 export type BackdropKey =
   | 'stormScatteredDay'
   | 'stormScatteredNight'
   | 'stormDay'
   | 'stormNight'
-  | 'cirrus1'
-  | 'cirrus2'
-  | 'cirrus3'
-  | 'overcastBand'
-  | 'drizzleBand'
-  | 'cumulusStorm'
-  | 'cumulusNeutral'
 
 /** 背景辉光贴图键（Mica Background-Glow） */
 export type GlowTextureKey = 'glowDay' | 'glowNight' | 'glowNightFlurries' | 'glowNightSnow'
@@ -128,7 +121,7 @@ export interface MoonSpec {
   /** 屏幕归一化位置 */
   x: number
   y: number
-  /** 半径（按视口高度归一化），默认 0.045 */
+  /** 月面半径（不含贴图留白，按视口高度归一化），默认 0.026 */
   radius?: number
   /** 强度（月亮贴图透明度 + 光晕） */
   intensity?: number
@@ -145,13 +138,13 @@ export interface SkySpec {
   veil?: { color: string; amount: number }
   /** 太阳（程序绘制圆盘 + 光晕） */
   sun?: SunSpec
-  /** 月亮（贴图 moonPhase14 + 光晕） */
+  /** 月亮（月相贴图 + 光晕） */
   moon?: MoonSpec
   /** 太阳光线叠加贴图（Hot-Sun-One）透明度，0 不显示 */
   rays?: number
   /** 镜头光斑叠加（Lens-Flare-Light）透明度，0 不显示；位置跟随太阳 */
   flare?: number
-  /** 夜晚流星 */
+  /** 配置后随机出现流星；手动预览不受此限制 */
   meteor?: MeteorSpec
   /** 背景辉光（Mica Background-Glow，整屏柔光，画在天空之后） */
   bgGlow?: { tex: GlowTextureKey; opacity: number }
@@ -180,7 +173,7 @@ export interface BackdropSpec {
   top: number
   /** 显示高度（设计单位） */
   height: number
-  /** 横向平铺周期（设计单位）= height × 贴图宽高比 */
+  /** 横向平铺周期（设计单位） */
   period: number
   /** 水平漂移速度（设计单位/秒） */
   speed: number
@@ -311,13 +304,12 @@ export interface SceneSpec {
 }
 
 /** 已派生的云场贴图键：R = 覆盖密度（0..1 均匀分布），G = 云体明暗 */
-export type CloudTextureKey = 'field001' | 'field002' | 'field003' | 'field004' | 'field005' | 'field006'
+export type CloudTextureKey = 'field003' | 'field005' | 'field006'
 
 /**
  * 云层（全宽云场）：横向无缝平铺；覆盖密度按「云量」阈值裁剪出云形，
  * 纵向只占视口上方，越往下越薄（taper），没有云的地方完全透明露出天空。
- * 所有云层共用同一套纵向几何（conditions.ts 的 CLOUD_TOP / CLOUD_HEIGHT），
- * 层与层的区别只在贴图、相位、速度、透明度、配色和纵向衰减。
+ * 所有场景共用 conditions.ts 的 CLOUD_TOP / CLOUD_HEIGHT 和贴图宽高比。
  */
 export interface CloudFieldSpec {
   tex: CloudTextureKey

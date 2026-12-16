@@ -1,6 +1,7 @@
 <template>
   <div ref="rootEl" class="weather-clock">
     <WeatherBackground
+      ref="background"
       :condition="condition"
       :tod="tod"
       :cover="coverPct / 100"
@@ -57,6 +58,19 @@
           {{ rainbowOn ? '开' : '关' }}
         </button>
         <span class="weather-dev-hint">{{ rainbowPossible ? '当前场景可显示' : '仅多云/小雨/雨/雨夹雪白天' }}</span>
+      </div>
+      <div class="weather-dev-row">
+        <span class="lbl">流星</span>
+        <button
+          type="button"
+          class="weather-dev-toggle"
+          :disabled="!background?.ready"
+          @pointerdown.stop
+          @click.stop="background?.triggerMeteor()"
+        >
+          触发流星
+        </button>
+        <span class="weather-dev-hint">晴夜更明显</span>
       </div>
       <label class="weather-dev-row">
         <span class="lbl">云量</span>
@@ -271,6 +285,7 @@ defineProps<{
 }>()
 
 const isDev = import.meta.env.DEV
+const background = ref<InstanceType<typeof WeatherBackground> | null>(null)
 
 function resolveNumber(key: string, fallback: number, min: number, max: number): number {
   const raw = new URLSearchParams(window.location.search).get(key)
@@ -312,7 +327,12 @@ const tod = ref<TimeOfDay>(initial.tod)
 // 云量 0..100、云高 0..100（50 = 默认位置）；满量程对应 ±320 设计单位平移
 const CLOUD_SHIFT_MAX = 320
 
-const coverPct = ref(resolvePercent('cover', 100))
+const defaultCoverPct = computed(() => {
+  const item = QWEATHER_BY_CODE[code.value]
+  if (item?.scene === condition.value && item.coverPct != null) return item.coverPct
+  return Math.round(SCENES[condition.value][tod.value].vfx.cover * 100)
+})
+const coverPct = ref(resolvePercent('cover', defaultCoverPct.value))
 const heightPct = ref(resolvePercent('height', 50))
 const cloudShift = computed(() => ((50 - heightPct.value) / 50) * CLOUD_SHIFT_MAX)
 
@@ -381,7 +401,7 @@ function syncUrl(): void {
   url.searchParams.delete('weather')
   url.searchParams.set('code', String(code.value))
   url.searchParams.set('tod', tod.value)
-  if (coverPct.value !== 100) url.searchParams.set('cover', String(coverPct.value))
+  if (coverPct.value !== defaultCoverPct.value) url.searchParams.set('cover', String(coverPct.value))
   else url.searchParams.delete('cover')
   if (heightPct.value !== 50) url.searchParams.set('height', String(heightPct.value))
   else url.searchParams.delete('height')
@@ -408,7 +428,7 @@ function syncUrl(): void {
 function onCodeChange(): void {
   condition.value = qweatherScene(code.value)
   // 切换场景时云量/云高回到默认值
-  coverPct.value = 100
+  coverPct.value = defaultCoverPct.value
   heightPct.value = 50
   syncUrl()
 }
@@ -612,6 +632,11 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.2;
   cursor: pointer;
+}
+
+.weather-dev-toggle:disabled {
+  cursor: wait;
+  opacity: 0.5;
 }
 
 .weather-dev-toggle.on {

@@ -33,10 +33,15 @@ const error = ref('')
 let renderer: WeatherRenderer | null = null
 let ro: ResizeObserver | null = null
 let destroyed = false
-let ready = false
+const ready = ref(false)
+
+defineExpose({
+  ready,
+  triggerMeteor: () => renderer?.triggerMeteor(),
+})
 
 function syncRun(): void {
-  if (!renderer || !ready || destroyed) return
+  if (!renderer || !ready.value || destroyed) return
   if (props.active) renderer.start()
   else renderer.stop()
 }
@@ -73,7 +78,7 @@ onMounted(async () => {
     renderer.setCloudCover(props.cover)
     renderer.setCloudShift(props.cloudShift)
     if (props.params) renderer.setParams(props.params)
-    ready = true
+    ready.value = true
     syncRun()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)

@@ -1,6 +1,6 @@
 # 天气背景模块（weather）上下文说明
 
-> 供后续接手/审查的模型快速了解上下文。最后更新：2026-12-16，对应提交 `4d328f0`（分支 `feature/weather`，**不要新建分支**）。
+> 供后续接手/审查的模型快速了解上下文。最后更新：2026-12-16，在 `4d328f0` 基础上调整日月，并统一为 300–304 云场（分支 `feature/weather`，**不要新建分支**）。
 
 ## 1. 模块目标与现状
 
@@ -11,7 +11,7 @@
 - 16 类天气场景（`clear / partlyCloudy / cloudy / overcast / drizzle / rain / heavyRain / thunderstorm / sleet / snow / heavySnow / fog / haze / dust / hot / cold`），每类有 day / night 两套完整渲染参数。
 - 和风天气 54 个天气码 → 场景映射（`qweather.ts`），降水类天气码带降水强度百分比。
 - 4 个和风 API 字段的手动模拟：逐小时预报（风/气温/湿度/降水）、实时空气质量（AQI/首要污染物）、日出日落、月升月落与月相。**尚未做真实网络请求**，全部由开发面板/URL 参数驱动。
-- WebGL2 渲染：天空渐变、太阳圆盘/光晕/射线/镜头光斑、月亮 28 张月相贴图、星空与流星、Mica 云带（卷云/阴云/积云/雷暴云）、KTX 解码的 6 套程序云场、雨丝/雨滴/雪点平铺层、粒子系统（雨/雪/冰雹/落叶/星点）、彩虹、雷暴闪电/闪烁/散云闪光、背景辉光。
+- WebGL2 渲染：天空渐变、太阳圆盘/光晕/射线/镜头光斑、月亮 28 张月相贴图、星空与流星、300–304 同款双层程序云场、Mica 雷暴云带、雨丝/雨滴/雪点平铺层、粒子系统（雨/雪/冰雹/落叶/星点）、彩虹、雷暴闪电/闪烁/散云闪光、背景辉光。
 - 开发模式（`import.meta.env.DEV`）下在天气时钟右上角有完整参数面板，并可切换场景与昼夜；非开发模式面板不渲染。
 
 **分支/提交约定**：当前分支 `feature/weather`，不要新建分支；每完成一轮改动应 `npm run type-check && npm run build` 后用无头截图核对再提交。`origin/feature/weather` 目前停在 `dd381f0`，最新的 `4d328f0` 尚未 push。
@@ -51,14 +51,17 @@ src/components/weather/
 
 每帧 `update` → `step`（粒子出生/位移/寿命、闪电、流星、云漂移 `cloudDrift += cloudWind * dt`）→ `draw`。绘制顺序（自底向上）：
 
-1. **天空 `FS_SKY`**：竖向渐变 `u_stops`（最多 6 个）、顶部 `glow`、太阳圆盘 + 光晕（位置/半径/颜色/强度由 `effectiveSun()` 给出，随时间沿日出-日落弧线移动，低角度变暖变暗）、月亮光晕、星空（hash 星点 + 闪烁）、整屏 veil（`composeVeil()` 合成场景色罩与运行时色罩）、闪电闪白。
+1. **天空 `FS_SKY`**：竖向渐变、顶部 `glow`、日月与光晕、星空、整屏 veil、闪电闪白。日月共用一个纹理槽 `u_body`（现有场景昼夜互斥），位置由 `effectiveSun()` / `effectiveMoon()` 给出，`bodyRadius()` 约束横竖屏尺寸。
+   - 日盘、近场光芒、`sun-rays.png` 和远场散射共用光心；低角度变暖变暗。
+   - 月相贴图中央约一半宽度是月面，`MoonSpec.radius` 表示**实际月面半径**。暗面混入天色，冷晕随亮面偏移，星点避让月面。
 2. **背景辉光 `FS_OVERLAY`**（Mica Background-Glow，~`sky.bgGlow`）。
-3. **太阳射线**（`sun-rays.png`，加色，仅 `sky.rays > 0`）。
-4. **镜头光斑 `FS_GLOW`**（`lens-flare.png`，跟随太阳，宽度 0.92×视口，`sky.flare`）。
-5. **月亮**：`drawSpriteBatch`，贴图按 `moonPhaseIdx` 从 28 张月相里选，位置/亮度由 `effectiveMoon()` 给出。
-6. **星星精灵**（`star` 8 帧闪烁）与 **流星**（`meteor.png`）。
-7. **云带 `drawBackdrops()`**（`FS_BACKDROP`）：所有场景可用。按 `u_tint` 调色、按 `cover` 缩放不透明度、按 `cloudShift` 与 `cloudDrift` 平移、带 `fade`（top/bottom 淡入淡出）、横向 `period` 无缝平铺。
+3. **镜头光斑 `FS_GLOW`**（`lens-flare.png`，仅开启 `sky.flare` 的场景）。
+4. **星星精灵**（`star` 8 帧闪烁）。
+5. **云带 `drawBackdrops()`**（`FS_BACKDROP`）：`field006` 的密度通道随云带一起漂移，`cover` 决定局部显隐，满量时直接使用原图。云高、风、调色、上下渐隐仍有效。
+6. **云量默认值**：天气码 `coverPct` 优先于 `vfx.cover`，面板或 URL 的 `cover=0..100` 可覆盖两者。晴 8%、少云 24%、晴间多云 42%、多云 66%、阴 94%，300–304 保持 100%。云量独立于降水强度 `precipPct`。
+7. **稀疏云**：单层有效云量低于 46% 时用 mipmap 柔化密度峰值边缘，减少覆盖面积而不整层降低透明度。
 8. **程序云场 `drawClouds()`**（`FS_CLOUD_FIELD`）：按云量阈值 `cover` 从 R 通道裁出云形，G 通道在 shadow/light 之间混色；`taper` 越往下越薄；同样受 `cloudShift`、`cloudDrift` 影响。
+   - 云层上方绘制流星（`meteor.png`）。夜晚随机出现，间隔为晴 5–11 秒、热 7–14 秒、冷 6–12 秒。所有场景均可通过 `WeatherRenderer.triggerMeteor()` 手动触发一颗，不影响自动计时。
 9. **彩虹 `FS_RECT`**（`rainbow.png` 拼接图）：仅当 `params.rainbow === true` 且 `sky.rainbow > 0`。
 10. **雷暴闪烁/闪电光束/散云闪光**（`flicker-*`、`bolt`、`scattered-flash`）。
 11. **平铺层 `FS_TILE`**：雨丝（`tile.png`）、雨滴（`raindrops.png`）、雪点（`snowtile.png`），滚动速度与不透明度受运行时 `tileMul` 影响。
@@ -72,27 +75,27 @@ src/components/weather/
 
 `conditions.ts` 里的构造辅助：
 
-- `sky(stops, glow, extra)`、`c(tex, phase, speed, opacity, shadow, light, weight, extra)`（程序云层，默认 `taper 0.46 / soft 0.22`）、`variant(...)`。
+- `sky(stops, glow, extra)`、`variant(sky, vfx, emitter, opts)`。`cloudProfile` 固定远近两层的形状、相位、速度与厚度，场景仅指定云量、远层明暗色和近层明暗色。
 - 发射器模板：`rainEmitter(k, speed)`、`heavyRainEmitter(k)`、`snowEmitter(k, speed)`、`sleetEmitter(k)`、`thunderEmitter()`、`dustEmitter()`、`emptyEmitter()`。
-- **Mica 云带**：`bd(tex, top, height, ratio, speed, opacity, extra)`（`period = height × ratio`，保证不横向拉伸）；`cirrusBackdrops(k)` = 3 层卷云（cirrus1/2/3，top -70/-20/-110，height 300/330/270，ratio 4，speed 4/7/3，opacity 0.95/0.85/0.75 × k）。
+- **云场模板**：`showerClouds`（300，field003 + field006）、`heavyClouds`（301，field006 + field003）、`thunderClouds`（302–304，field005 + field006）。仅雷暴额外绘制 Mica 散云和主云带。其余旧云图仍在素材目录，不再加载。
 - 平铺辅助：`tile(tex, period, speed, opacity)`、`rainTile`、`dropsTile`、`snowTile`。
-- 统一云层几何：`CLOUD_TOP = -500`、`CLOUD_HEIGHT = 960`（程序云场共用基准，云高滑杆通过 `cloudShift` 整体平移）。
+- 程序云场共用 `CLOUD_TOP = -500`、`CLOUD_HEIGHT = 960`，云高滑杆通过 `cloudShift` 整体平移。
 - 文件末尾自动给没有 `sky.bgGlow` 的场景补背景辉光（`BG_GLOW_OPACITY` 按场景给 day/night 不透明度；雪夜用 `glowNightFlurries`、雨夹雪夜用 `glowNightSnow`）。
 
-`BackdropSpec` 支持 `tint?: [r,g,b]`（默认 `[1,1,1]`）和 `fade?: { top?, bottom? }`（默认 0.07 / 0.32）。`FS_BACKDROP` 输出 `t.rgb * u_tint`，alpha 为 `t.a * u_opacity * fade`。
+`BackdropSpec` 支持 `tint?: [r,g,b]`（默认 `[1,1,1]`）和 `fade?: { top?, bottom? }`（默认 0.07 / 0.32）。`FS_BACKDROP` 输出 `t.rgb * u_tint`，alpha 由贴图、覆盖区域、图层透明度和上下渐隐共同决定。
 
 各场景当前形态（摘要，精确数值以 `conditions.ts` 为准）：
 
 | 场景 | 白天 | 夜晚 |
 | --- | --- | --- |
-| clear | 蓝天渐变 `#2b6bc2→#bcd6ec`，小太阳 radius 0.013、rays 0.2、flare 0.055，3 层卷云带（程序云清空） | 星空 stars 1 + 月亮 + 流星，无云 |
-| partlyCloudy | 蓝天、太阳 radius 0.015、rays 0.17、flare 0.04，rainbow 0.2，1 层程序云（field004）+ `cirrusBackdrops(1.15)` | 夜间同族（星星 + 月亮 + 星云） |
-| cloudy | 程序云场为主（未改） | 程序云场为主 |
-| overcast | 程序云清空；`overcastBand`（tint 偏灰蓝）+ `cumulusNeutral`；天光抬亮 | `overcastBand`(夜 tint)+`cumulusStorm`；夜空 `#111824→#303c4d` |
+| clear | 蓝天渐变 `#2264ba→#bcd6ec`，日盘 radius 0.021、rays 0.16，稀疏阵雨云场 | 星空 stars 0.8 + 月亮 + 流星 + 稀疏云 |
+| partlyCloudy | 蓝天、日盘 radius 0.021、rays 0.12，rainbow 0.2，阵雨云场 | 星星 + 月亮 + 蓝灰色云 |
+| cloudy | 浅蓝灰天空，阵雨云场，无直射日盘 | 同族夜色、月亮和星点 |
+| overcast | 强阵雨云场（灰蓝调） | 同族夜色，夜空 `#111824→#303c4d` |
 | drizzle / rain / heavyRain / thunderstorm | 程序云场 + 雨丝 tile + 发射器（雷暴另有闪电/bolt/散云/flicker/雷暴云带） | 同结构夜色调 |
 | sleet | 程序云 + 雨夹雪发射器 | 同结构夜色调 |
-| snow | 程序云清空；`overcastBand` + `cumulusNeutral`（day 亮 tint） | `overcastBand` + `cumulusStorm`（夜 tint）+ 雪粒子/雪点 |
-| heavySnow | `overcastBand` + `cumulusNeutral`（更厚更暗） | `overcastBand` + `cumulusStorm`，夜空 `#0d1423→#242f45` |
+| snow | 阵雨云场（冷白调）+ 雪粒子/雪点 | 同族夜色调 |
+| heavySnow | 强阵雨云场（更厚更暗）+ 雪粒子/雪点 | 同族夜色，夜空 `#0d1423→#242f45` |
 | fog / haze / dust / hot / cold | 色罩/粒子为主 | 同族夜色调 |
 
 `sky.rainbow` 目前只给 `partlyCloudy`(day 0.2)、`drizzle`(day 0.42)、`rain`(day 0.38)、`sleet`(day 0.26)；且必须 `params.rainbow === true` 才绘制，默认关闭。
@@ -130,6 +133,7 @@ src/components/weather/
 - 天气码下拉（54 条 `QWEATHER_CONDITIONS`）→ `condition = qweatherScene(code)`，切换时云量/云高重置。
 - 白天/夜晚按钮（`selectTod`：白天跳到日出日落中点、夜晚跳 00:00）；旁边显示 `{{ condition }} · {{ fmtHour(time) }}`。
 - 分组「云与降水（cloud / pop / precip）」：只读「降水强度」（当前天气码 `precipPct%` 或 `—`）、彩虹开关（`.weather-dev-toggle`）+ 提示（当前场景是否具备彩虹条件）、云量 0..100、云高 0..100（`cloudShift = ((50 - height)/50) * 320`）、降水概率、降水量 0..20mm。
+- 彩虹下方的「触发流星」按钮：所有场景均可点击，晴夜更明显。属于一次性动作，不写入 URL。
 - 分组「风」：风速 0..60 km/h、风向 0..360°（显示 `windDirLabel`）。
 - 分组「气温与空气」：气温 -30..50℃、湿度 0..100%、AQI 0..500（显示等级文案）、首要污染物下拉。
 - 分组「天文」：时间 0..24（步进 0.25）、日出 0..12、日落 12..24、月升 0..24、月落 0..24、月相 0..27（显示月相名 + 照明度 %）。
@@ -147,13 +151,13 @@ src/components/weather/
 - **Mica（Apple Weather 素材包，来源 `/Users/mingfu/Downloads/Apple Weather/Mica/*.heic`）**：macOS 上 `sips -s format png` 转 PNG 后复制进来（浏览器只有 Safari 能解 HEIC）。
   - 粒子：`rain-frames.png`（Sleet-Frames，4×1 帧，14fps）、`snow.png`（Snow-Flake-Small）、`snow-big.png`、`snow-streak.png`、`hail.png`（3×3 帧）、`debris.png`（落叶）、`star.png`（Star-Frames，2×4 帧，4fps）。
   - 平铺：`tile.png`（caml 原版雨丝）、`raindrops.png`（Raindrop-Tile-Light）、`snowtile.png`（Snow-Tile-One）。
-  - 云带：`storm-scattered-day/night.png`（768×256）、`storm-day/night.png`（1280×334）、`cirrus-1/2/3.png`（1440×360）、`overcast-band.png`（1152×384）、`drizzle-band.png`（768×480，**已导入但尚未在任何场景使用**）、`cumulus-storm.png`、`cumulus-neutral.png`（1024×512）。
+  - 云带：仅加载 `storm-scattered-day/night.png`（768×256）、`storm-day/night.png`（1280×334）。`cirrus-1/2/3.png`、`overcast-band.png`、`drizzle-band.png`、`cumulus-storm.png` 和 `cumulus-neutral.png` 只保留源文件。
   - 其它：`sun-rays.png`、`lens-flare.png`、`meteor.png`、`bolt.png`、`scattered-flash.png`、`rainbow.png`、`flicker-day-01..06.png`、`flicker-night-01..06.png`、`glow-day.png`、`glow-night.png`、`glow-night-flurries.png`、`glow-night-snow-showers.png`。
   - 月相：Mica `moonPhase0..27.png`（400×400）经 PIL 缩到 256×256，存为 `moon-phase-00..27.png`（0=新月黑盘，14=满月），`assets.ts` 用 `import.meta.glob('./assets/weather/moon-phase-*.png', { eager: true, query: '?url', import: 'default' })` 排序导出 `MOON_PHASES`。旧的单张 `moon.png` 已删除。
 - **caml VFX 云场**：`VFX/*.ktx` 是 ASTC 压缩纹理，经 `tools/ktx-decode/decode_ktx.py` 解码，再由 `derive_clouds.py` 裁出 Blanket 下半浓密云体导出 1024×512 的 `field-00X.png`：R = 覆盖密度（直方图均衡 0..1），G = 云体明暗。对应关系：field001/003/006 = Stratus（层云/雨云），field002 = Altostratus，field004 = Cirrus，field005 = Cumulonimbus（雷暴/厚阴）。运行时用 `shadow/light` 混色并按 `cover` 阈值化 alpha。
 - 注意：仓库内没有 `tools/` 目录（解码脚本可能在上游仓库或已清理），只有最终 PNG；不要尝试重新运行 KTX 流程，除非重新拉取工具。
 
-## 8. 最近一轮：对照 macOS 天气 App 截图的优化（`4d328f0`）
+## 8. 历史调整：对照 macOS 天气 App 截图的优化（`4d328f0`）
 
 用户提供了 3 张 macOS 天气 App 截图（晴天蓝天小太阳+稀薄卷云；晴夜满天星+清晰月亮；夜晚立体云层），对比后做了：
 
@@ -181,7 +185,7 @@ npm run dev   # 默认 vite 开发服务，可用 --port 5199
 1. **真实 API 接入**：目前全部参数靠面板/URL 手动模拟。需要增加一个数据层（或让外部传入 `params` / `condition` / `tod`），把和风四个接口的结果映射到 `WeatherParams` 与场景。注意请求走服务端代理或用户自填 key，避免在前端泄露 key。
 2. **夜间天气码图标**：和风天气码有 day/night 两套图标（如 100 晴 vs 150 晴夜等），当前 `qweather.ts` 只有白天码；接入时需按夜间图标码映射到同场景的 night 形态。
 3. **时间自动推进**：目前 `time` 是手调静态值；实时场景下需要按系统时间推进太阳/月亮/昼夜切换（注意 `weatherTodFor` 与 `sunArc`/`effectiveMoon` 已按 `params.time` 计算，只需定期更新 time）。
-4. **场景覆盖不完整**：`drizzle-band.png` 已导入未用；`cloudy / drizzle / rain / sleet` 等仍以程序云场为主，若继续对齐 macOS 观感，可考虑接入云带与 `drizzleBand`（改动前先截图基线对比，避免破坏已调好的雨景）。
+4. **云层调整**：优先调整云量与配色；修改共享模板会同时影响多个天气码，需对照 300–304 原始观感。
 5. **雷暴/彩虹联动**：彩虹已可开但不会随雨停/太阳出现自动触发；雷暴的闪电与降水强度、天色变暗也可进一步联动。
 6. **性能**：粒子上限 `MAX_INST = 24576`，暴雨/大暴雨场景出生率较高，移动端需关注；面板隐藏逻辑只在 DEV。
 7. **`origin/feature/weather` 落后一个提交 `4d328f0`**，需要时 push。

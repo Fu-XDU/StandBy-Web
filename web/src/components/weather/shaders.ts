@@ -26,7 +26,10 @@ uniform float u_time;
 uniform float u_star;      // 星空强度 0..1
 uniform vec4  u_sun;       // x, y(0=顶), radius, intensity
 uniform vec3  u_sunColor;
-uniform vec4  u_moon;      // x, y(0=顶), radius, intensity（只画光晕，月面用贴图）
+uniform float u_rays;
+uniform vec4  u_moon;      // x, y(0=顶), 月面半径, intensity
+uniform float u_moonLight; // 亮面方向 × 未照亮比例（满月为 0）
+uniform sampler2D u_body;  // 白天：太阳射线；夜晚：当前月相
 uniform vec4  u_veil;      // rgb, amount
 uniform float u_flash;     // 闪电 0..1
 out vec4 o;
@@ -44,22 +47,55 @@ void main(){
   vec2 d = vec2((v_uv.x - 0.5) * u_aspect, y - 0.05);
   c += vec3(1.0) * exp(-dot(d, d) * 5.0) * u_glow;      // 顶部云隙天光
 
-  // 太阳：亮核 + 多层光晕
+  // 日盘、近场辉光与远场散射共用光心。用混色保留暖白过渡，避免加色溢出形成青色硬圈。
   if (u_sun.w > 0.0) {
-    vec2 sd = vec2((v_uv.x - u_sun.x) * u_aspect, y - u_sun.y);
-    float dist = length(sd);
-    float r = max(u_sun.z, 0.004);
-    float glow = exp(-dist * dist / (r * r * 9.0)) * 0.50 + exp(-dist * dist / (r * r * 2.2)) * 0.32;
-    c += u_sunColor * glow * u_sun.w;
-    c = mix(c, vec3(1.0, 0.985, 0.94), smoothstep(r, r * 0.82, dist) * min(u_sun.w, 1.0));
+    vec2 p = vec2((v_uv.x - u_sun.x) * u_aspect, y - u_sun.y) / u_sun.z;
+    float r = length(p);
+    float edge = max(0.0, r - 1.0);
+    float aa = max(fwidth(r), 0.045);
+    float disk = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+    float halo = 0.42 * exp(-1.45 * edge) + 0.35 * exp(-0.36 * edge)
+               + 0.19 * exp(-0.012 * edge * edge);
+    if (u_rays > 0.0) {
+      // 原图光源在顶边中心，围绕日盘上下映射并在两侧渐隐。
+      vec2 uv = vec2(0.5 + p.x / 28.0, abs(p.y) / 20.0);
+      vec4 rays = texture(u_body, uv);
+      float beam = rays.a * rays.g * (1.0 - smoothstep(3.0, 14.0, r));
+      // 近场的细光芒只延伸几个日盘半径，远处过渡到柔和的散射光。
+      if (r > 1.0 && r < 8.0) {
+        float angle = atan(p.y, p.x);
+        float spokes = 0.5 + 0.29 * cos(12.0 * angle + 0.8) + 0.21 * cos(19.0 * angle);
+        beam += 0.78 * spokes * spokes * (1.0 - smoothstep(1.0, 8.0, r));
+      }
+      halo += beam * u_rays;
+    }
+    float power = min(1.0, u_sun.w);
+    vec3 white = mix(u_sunColor, vec3(1.0), 0.9);
+    c = mix(c, mix(u_sunColor, white, 0.72), min(halo, 1.0) * power);
+    c = mix(c, mix(u_sunColor, white, power), disk * power);
   }
 
-  // 月亮外圈冷光晕（月面本身由贴图绘制）
+  // 月相图中央一半才是月面。分离贴图自带的黑底、外晕，让暗面融入天色。
+  float starVisibility = 1.0;
   if (u_moon.w > 0.0) {
-    vec2 md = vec2((v_uv.x - u_moon.x) * u_aspect, y - u_moon.y);
-    float dist = length(md);
-    float r = max(u_moon.z, 0.004);
-    c += vec3(0.52, 0.64, 0.86) * (exp(-dist * dist / (r * r * 9.0)) * 0.26 + exp(-dist * dist / (r * r * 2.0)) * 0.12) * u_moon.w;
+    vec2 p = vec2((v_uv.x - u_moon.x) * u_aspect, y - u_moon.y) / u_moon.z;
+    float r = length(p);
+    float aa = max(fwidth(r) * 0.65, 0.01);
+    float disk = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+    vec2 lit = p - vec2(0.72 * u_moonLight, 0.0);
+    float d2 = dot(lit, lit);
+    float glow = (0.19 * exp(-d2 / 2.3) + 0.11 * exp(-d2 / 25.0))
+               * (1.0 - 0.82 * abs(u_moonLight)) * u_moon.w;
+    c += vec3(0.56, 0.72, 1.0) * glow;
+    starVisibility = smoothstep(1.05, 2.4, r);
+    vec2 uv = 0.5 + p * 0.245;
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    if (disk > 0.0) {
+      vec3 surface = textureGrad(u_body, uv, dx, dy).rgb;
+      float light = smoothstep(0.02, 0.36, surface.g);
+      vec3 moon = mix(c * 0.94, surface * vec3(0.91, 0.93, 0.96) + 0.13, light);
+      c = mix(c, moon, disk * u_moon.w);
+    }
   }
 
   // 星空：网格哈希撒点 + 轻微闪烁，靠近地平线淡出
@@ -72,9 +108,9 @@ void main(){
       vec2 jitter = vec2(hash(cell + 3.7), hash(cell + 8.3)) - 0.5;
       float starD = length(f - jitter * 0.55);
       float tw = 0.68 + 0.32 * sin(u_time * (0.7 + h * 2.2) + h * 40.0);
-      float s = smoothstep(0.14, 0.0, starD) * (0.25 + 0.75 * hash(cell + 12.1)) * tw;
-      s *= smoothstep(1.0, 0.42, y);
-      c += vec3(0.82, 0.90, 1.0) * s * u_star;
+      float s = (1.0 - smoothstep(0.0, 0.14, starD)) * (0.25 + 0.75 * hash(cell + 12.1)) * tw;
+      s *= 1.0 - smoothstep(0.42, 1.0, y);
+      c += vec3(0.82, 0.90, 1.0) * s * u_star * starVisibility;
     }
   }
 
@@ -107,7 +143,7 @@ void main(){
 }`
 
 /**
- * 全屏贴图叠加（太阳光线等）：u_uv 直接从屏幕顶部映射，配合加色混合使用。
+ * 全屏背景辉光贴图。
  */
 export const FS_OVERLAY = `#version 300 es
 precision highp float;
@@ -145,10 +181,14 @@ void main(){
   float v = (w.y - u_layer.y) / u_layer.z;      // 0 = 层顶，1 = 层底
   if (v < 0.0 || v > 1.0) { o = vec4(0.0); return; }
   float u = w.x / u_layer.x + u_layer.w;
-  vec4 c = texture(u_tex, vec2(u, v));
+  // 稀疏时只剩密度峰值，直接裁剪会露出平顶色块。沿用已有 mipmap 柔化峰值边缘。
+  float lod = 3.8 * (1.0 - smoothstep(0.12, 0.46, u_shape.x));
+  vec4 c = lod > 0.0 ? textureLod(u_tex, vec2(u, v), lod) : texture(u_tex, vec2(u, v));
   // 云量阈值：cover=0 时阈值在 1 以上（全透明），cover=1 时阈值 ≤ 0（全满）
-  float t = mix(1.0 + u_shape.z, -u_shape.z, u_shape.x);
-  float a = smoothstep(t - u_shape.z, t + u_shape.z, c.r);
+  // 稀疏时收窄过渡带，保留少数云芯的厚度；厚云仍沿用场景原有的柔度。
+  float soft = mix(0.14, u_shape.z, smoothstep(0.0, 0.55, u_shape.x));
+  float t = mix(1.0 + soft, -soft, u_shape.x);
+  float a = smoothstep(t - soft, t + soft, c.r);
   // 纵向包络：上方厚、下方薄，层底归零 → 云只出现在天空上方
   // topFade 仅在云层被整体下移、层顶进入视口时起作用（柔和淡入，避免硬边）
   float vf = smoothstep(0.0, u_shape.w, v) * (1.0 - smoothstep(u_shape.y, 1.0, v));
@@ -170,15 +210,23 @@ uniform vec4  u_rect;      // top, height, period, offset(0..1)
 uniform vec2  u_fade;      // topFade, bottomFadeStart
 uniform float u_opacity;
 uniform vec3  u_tint;      // 贴图颜色倍率（夜间/风暴调色）
+uniform float u_cover;
+uniform sampler2D u_density;
 uniform sampler2D u_tex;
 out vec4 o;
 void main(){
   vec2 screen = vec2(v_uv.x * u_vp.x, (1.0 - v_uv.y) * u_vp.y);
   vec2 w = vec2((screen.x - u_map.y) / u_map.x, (screen.y - u_map.z) / u_map.x);
   float v = (w.y - u_rect.x) / u_rect.y;
-  if (v < 0.0 || v > 1.0) { o = vec4(0.0); return; }
   float u = w.x / u_rect.z + u_rect.w;
+  if (v < 0.0 || v > 1.0) { o = vec4(0.0); return; }
   vec4 t = texture(u_tex, vec2(u, v));
+  // 覆盖图固定在云带坐标里，随贴图一起漂移。滑杆只改变可见区域，不改变云芯亮度。
+  if (u_cover < 1.0) {
+    float density = texture(u_density, vec2(u, 0.25 + v * 0.55)).r;
+    float threshold = mix(1.12, -0.12, u_cover);
+    t.a *= smoothstep(threshold - 0.12, threshold + 0.12, density);
+  }
   // 顶部柔入、下半段渐隐，避免云带下沿出现硬边
   float fade = smoothstep(0.0, max(u_fade.x, 1e-4), v) * (1.0 - smoothstep(u_fade.y, 1.0, v));
   o = vec4(t.rgb * u_tint, t.a * u_opacity * fade);
@@ -208,23 +256,24 @@ void main(){
 /**
  * 定位发光四边形（加色）：雷暴闪烁帧 / 闪电光束 / 镜头光斑 / 流星共用。
  * u_quad = (cx, cy, halfW, halfH)，x、y 为屏幕归一化（y 0=顶），宽高为屏幕比例；
- * u_rot 为贴图顺时针旋转角（弧度，y-down）；输出 rgb * a * gain 叠加到画面。
+ * u_rot 为贴图旋转系数（y-down）；输出 rgb * a * gain 叠加到画面。
  */
 export const FS_GLOW = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform vec4  u_quad;      // cx, cy, halfW, halfH
-uniform float u_rot;       // 贴图旋转（弧度）
+uniform vec3  u_rot;       // cos, sin * h/w, sin * w/h
 uniform float u_gain;
 uniform sampler2D u_tex;
 out vec4 o;
 void main(){
   float y = 1.0 - v_uv.y;
   vec2 p = vec2(v_uv.x - u_quad.x, y - u_quad.y) / max(u_quad.zw, vec2(1e-5));
-  float c = cos(u_rot), s = sin(u_rot);
-  vec2 q = vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
-  if (abs(q.x) > 1.0 || abs(q.y) > 1.0) { o = vec4(0.0); return; }
+  vec2 q = vec2(p.x * u_rot.x + p.y * u_rot.y, -p.x * u_rot.z + p.y * u_rot.x);
+  float edge = max(abs(q.x), abs(q.y));
+  if (edge >= 1.0) { o = vec4(0.0); return; }
   vec4 t = texture(u_tex, q * 0.5 + 0.5);
+  if (u_rot.y != 0.0) t.a *= 1.0 - smoothstep(0.8, 1.0, edge);
   o = vec4(t.rgb * t.a * u_gain, 1.0);
 }`
 

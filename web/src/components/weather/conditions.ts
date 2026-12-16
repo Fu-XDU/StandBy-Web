@@ -2,7 +2,6 @@ import type {
   BackdropSpec,
   CellSpec,
   CloudFieldSpec,
-  CloudTextureKey,
   EmitterSpec,
   FlickerSpec,
   GlowTextureKey,
@@ -14,6 +13,7 @@ import type {
   TileSpec,
   TileTextureKey,
   TimeOfDay,
+  VfxSpec,
   WeatherVariant,
 } from './types'
 
@@ -28,7 +28,7 @@ export const DH = 1136
 export const BASE_SCALE = 0.8
 
 /**
- * 云层统一纵向几何（设计单位）：所有场景、所有云层共用同一基准位置。
+ * 所有场景共用阵雨云场的几何尺寸（设计单位）。
  * 横向平铺周期 = CLOUD_HEIGHT × 贴图宽高比（2:1）= 1920。
  * 「云高」滑杆在此基础上整体平移（cloudShift）。
  */
@@ -68,27 +68,31 @@ const sky = (stops: [number, string][], glow: number, extra: Partial<SkySpec> = 
   ...extra,
 })
 
-const c = (
-  tex: CloudTextureKey,
-  phase: number,
-  speed: number,
-  opacity: number,
-  shadow: string,
-  light: string,
-  weight: number,
-  extra: Partial<CloudFieldSpec> = {},
-): CloudFieldSpec => ({
-  tex,
-  phase,
-  speed,
-  opacity,
-  shadow,
-  light,
-  weight,
-  taper: 0.46,
-  soft: 0.22,
-  ...extra,
-})
+type CloudLayer = Omit<CloudFieldSpec, 'shadow' | 'light'>
+
+/** 共用 300–304 的云形、厚度与漂移速度。场景只指定覆盖率和远近两层的明暗色。 */
+function cloudProfile(far: CloudLayer, near: CloudLayer) {
+  return (cover: number, farShadow: string, farLight: string, nearShadow: string, nearLight: string): VfxSpec => ({
+    cover,
+    clouds: [
+      { ...far, shadow: farShadow, light: farLight },
+      { ...near, shadow: nearShadow, light: nearLight },
+    ],
+  })
+}
+
+const showerClouds = cloudProfile(
+  { tex: 'field003', phase: 0.12, speed: 7, opacity: 0.86, weight: 1, taper: 0.46, soft: 0.22 },
+  { tex: 'field006', phase: 0.55, speed: 14, opacity: 0.55, weight: 0.92, taper: 0.42, soft: 0.24 },
+)
+const heavyClouds = cloudProfile(
+  { tex: 'field006', phase: 0.3, speed: 14, opacity: 0.95, weight: 1, taper: 0.5, soft: 0.22 },
+  { tex: 'field003', phase: 0.72, speed: 28, opacity: 0.72, weight: 0.95, taper: 0.46, soft: 0.24 },
+)
+const thunderClouds = cloudProfile(
+  { tex: 'field005', phase: 0.18, speed: 10, opacity: 0.96, weight: 1, taper: 0.52, soft: 0.24 },
+  { tex: 'field006', phase: 0.62, speed: 22, opacity: 0.85, weight: 0.95, taper: 0.46, soft: 0.24 },
+)
 
 const emptyEmitter = (): EmitterSpec => ({
   x0: -10,
@@ -461,9 +465,9 @@ interface VariantOpts {
   flicker?: FlickerSpec
 }
 
-const variant = (s: SkySpec, clouds: CloudFieldSpec[], emitter: EmitterSpec, opts: VariantOpts = {}): WeatherVariant => ({
+const variant = (s: SkySpec, vfx: VfxSpec, emitter: EmitterSpec, opts: VariantOpts = {}): WeatherVariant => ({
   sky: s,
-  vfx: { cover: 1, clouds },
+  vfx,
   tiles: opts.tiles ?? [],
   emitter,
   particleTint: opts.tint,
@@ -471,32 +475,6 @@ const variant = (s: SkySpec, clouds: CloudFieldSpec[], emitter: EmitterSpec, opt
   backdrops: opts.backdrops,
   flicker: opts.flicker,
 })
-
-/** Mica 云带：period 由 height × 贴图宽高比得到，保证云不被横向拉伸 */
-const bd = (
-  tex: BackdropSpec['tex'],
-  top: number,
-  height: number,
-  ratio: number,
-  speed: number,
-  opacity: number,
-  extra: Partial<BackdropSpec> = {},
-): BackdropSpec => ({
-  tex,
-  top,
-  height,
-  period: height * ratio,
-  speed,
-  opacity,
-  ...extra,
-})
-
-/** 晴/少云白天的 Mica 卷云三层（Cirrus-One/Two/Three-Overlap）：顶部稀薄丝缕云 */
-const cirrusBackdrops = (k = 1): BackdropSpec[] => [
-  bd('cirrus1', -70, 300, 4, 4, 0.95 * k, { fade: { top: 0.02, bottom: 0.55 } }),
-  bd('cirrus2', -20, 330, 4, 7, 0.85 * k, { fade: { top: 0.02, bottom: 0.5 } }),
-  bd('cirrus3', -110, 270, 4, 3, 0.75 * k, { fade: { top: 0.02, bottom: 0.6 } }),
-]
 
 const tile = (tex: TileTextureKey, period: number, speed: number, opacity: number): TileSpec => ({
   tex,
@@ -522,22 +500,20 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '晴',
     sub: 'Clear',
     day: variant(
-      sky([[0, '#2b6bc2'], [0.42, '#5595dc'], [0.78, '#90bde7'], [1, '#bcd6ec']], 0.14, {
-        sun: { x: 0.5, y: 0.11, radius: 0.013, color: '#fff4d2', intensity: 0.92 },
-        rays: 0.2,
-        flare: 0.055,
+      sky([[0, '#2264ba'], [0.42, '#5595dc'], [0.78, '#90bde7'], [1, '#bcd6ec']], 0.035, {
+        sun: { x: 0.5, y: 0.16, radius: 0.021, color: '#fff2cb', intensity: 1 },
+        rays: 0.16,
       }),
-      [],
+      showerClouds(0.08, '#a8c2de', '#ffffff', '#bbcfe4', '#ffffff'),
       emptyEmitter(),
-      { backdrops: cirrusBackdrops(1) },
     ),
     night: variant(
       sky([[0, '#050914'], [0.5, '#0d1628'], [1, '#1b2a44']], 0.03, {
-        stars: 1,
-        moon: { x: 0.74, y: 0.16, radius: 0.05, intensity: 1 },
+        stars: 0.8,
+        moon: { x: 0.71, y: 0.18, radius: 0.032, intensity: 1 },
         meteor: { minGap: 5, maxGap: 11, strength: 0.9 },
       }),
-      [],
+      showerClouds(0.08, '#142037', '#536584', '#1a2943', '#607493'),
       emptyEmitter(),
     ),
   },
@@ -546,25 +522,20 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '少云',
     sub: 'Partly Cloudy',
     day: variant(
-      sky([[0, '#2e6fc6'], [0.46, '#5f9ce1'], [0.8, '#9ec6ec'], [1, '#c8def0']], 0.12, {
-        sun: { x: 0.5, y: 0.12, radius: 0.015, color: '#fff3cc', intensity: 0.92 },
-        rays: 0.17,
-        flare: 0.04,
+      sky([[0, '#2e6fc6'], [0.46, '#5f9ce1'], [0.8, '#9ec6ec'], [1, '#c8def0']], 0.05, {
+        sun: { x: 0.5, y: 0.16, radius: 0.021, color: '#fff2cb', intensity: 0.98 },
+        rays: 0.12,
         rainbow: 0.2,
       }),
-      [c('field004', 0.55, 14, 0.4, '#c5d4e4', '#ffffff', 0.22, { taper: 0.48, soft: 0.3 })],
+      showerClouds(0.42, '#a8c2de', '#ffffff', '#bbcfe4', '#ffffff'),
       emptyEmitter(),
-      { backdrops: cirrusBackdrops(1.15) },
     ),
     night: variant(
       sky([[0, '#070d1a'], [0.5, '#101b31'], [1, '#202f4a']], 0.03, {
         stars: 0.7,
-        moon: { x: 0.75, y: 0.15, radius: 0.042, intensity: 0.9 },
+        moon: { x: 0.71, y: 0.18, radius: 0.032, intensity: 0.96 },
       }),
-      [
-        c('field002', 0.12, 8, 0.78, '#1a2337', '#5b6985', 0.62, { taper: 0.5, soft: 0.22 }),
-        c('field004', 0.55, 14, 0.45, '#1d2740', '#6e7c98', 0.4, { taper: 0.48, soft: 0.24 }),
-      ],
+      showerClouds(0.42, '#142037', '#536584', '#1a2943', '#607493'),
       emptyEmitter(),
     ),
   },
@@ -573,26 +544,16 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     label: '多云',
     sub: 'Cloudy',
     day: variant(
-      sky([[0, '#5b7088'], [0.5, '#8498ae'], [1, '#b9c6d2']], 0.05, {
-        sun: { x: 0.72, y: 0.14, radius: 0.03, color: '#fff4dc', intensity: 0.35 },
-      }),
-      [
-        c('field003', 0.2, 8, 0.88, '#7d8ea1', '#dde5ec', 0.9, { taper: 0.5, soft: 0.22 }),
-        c('field002', 0.58, 14, 0.7, '#94a4b5', '#e9eff5', 0.85, { taper: 0.52, soft: 0.24 }),
-        c('field006', 0.84, 22, 0.55, '#8697aa', '#d5dee7', 0.7, { taper: 0.46, soft: 0.23 }),
-      ],
+      sky([[0, '#82a5bf'], [0.33, '#98bcd1'], [0.66, '#a7bfcb'], [1, '#b3c5ca']], 0),
+      showerClouds(0.66, '#6c8499', '#dbe9f3', '#6e798a', '#e2ebf5'),
       emptyEmitter(),
     ),
     night: variant(
       sky([[0, '#0a101b'], [0.5, '#172233'], [1, '#28364c']], 0.02, {
         stars: 0.15,
-        moon: { x: 0.72, y: 0.14, radius: 0.035, intensity: 0.35 },
+        moon: { x: 0.72, y: 0.14, radius: 0.025, intensity: 0.35 },
       }),
-      [
-        c('field003', 0.2, 8, 0.88, '#1a2334', '#55647b', 0.9, { taper: 0.5, soft: 0.22 }),
-        c('field002', 0.58, 14, 0.7, '#1e283b', '#5f6d86', 0.85, { taper: 0.52, soft: 0.24 }),
-        c('field006', 0.84, 22, 0.55, '#192234', '#4d5c73', 0.7, { taper: 0.46, soft: 0.23 }),
-      ],
+      showerClouds(0.66, '#1a2334', '#55647b', '#1e283b', '#5f6d86'),
       emptyEmitter(),
     ),
   },
@@ -602,37 +563,13 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Overcast',
     day: variant(
       sky([[0, '#4f5d6c'], [0.5, '#6f7d8d'], [1, '#98a4b0']], 0.02),
-      [],
+      heavyClouds(0.94, '#435368', '#9caec0', '#4b5d70', '#afbecd'),
       emptyEmitter(),
-      {
-        backdrops: [
-          bd('overcastBand', -150, 860, 3, 4, 0.95, {
-            fade: { top: 0.05, bottom: 0.78 },
-            tint: [0.64, 0.69, 0.76],
-          }),
-          bd('cumulusNeutral', -40, 620, 2, 10, 0.55, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.74, 0.79, 0.86],
-          }),
-        ],
-      },
     ),
     night: variant(
       sky([[0, '#111824'], [0.5, '#1d2736'], [1, '#303c4d']], 0.01),
-      [],
+      heavyClouds(0.94, '#131c2a', '#506179', '#192535', '#60728b'),
       emptyEmitter(),
-      {
-        backdrops: [
-          bd('overcastBand', -150, 900, 3, 4, 0.95, {
-            fade: { top: 0.05, bottom: 0.72 },
-            tint: [0.44, 0.5, 0.62],
-          }),
-          bd('cumulusStorm', -40, 700, 2, 8, 0.85, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.48, 0.54, 0.66],
-          }),
-        ],
-      },
     ),
   },
   drizzle: {
@@ -641,18 +578,13 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Drizzle',
     day: variant(
       sky([[0, '#566a7e'], [0.4, '#70859a'], [1, '#a6b4c0']], 0.06, { rainbow: 0.42 }),
-      [
-        c('field003', 0.25, 8, 0.85, '#647689', '#c2ccd6', 0.9, { taper: 0.48, soft: 0.23 }),
-        c('field006', 0.65, 16, 0.5, '#708295', '#cdd6de', 0.8, { taper: 0.44, soft: 0.24 }),
-      ],
+      showerClouds(0.74, '#647689', '#c2ccd6', '#708295', '#cdd6de'),
       rainEmitter(0.35, 0.85),
       { tiles: [...rainTile(0.02), dropsTile(0.42, 170)], tint: '#e6edf5' },
-    ),    night: variant(
+    ),
+    night: variant(
       sky([[0, '#111824'], [0.4, '#202a39'], [1, '#3a4657']], 0.02),
-      [
-        c('field003', 0.25, 8, 0.85, '#232d3d', '#5f6e83', 0.9, { taper: 0.48, soft: 0.23 }),
-        c('field006', 0.65, 16, 0.5, '#263142', '#66758b', 0.8, { taper: 0.44, soft: 0.24 }),
-      ],
+      showerClouds(0.74, '#232d3d', '#5f6e83', '#263142', '#66758b'),
       rainEmitter(0.35, 0.85),
       { tiles: [...rainTile(0.018), dropsTile(0.38, 170)], tint: '#b9c7dc' },
     ),
@@ -663,19 +595,13 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Rain',
     day: variant(
       sky([[0, '#4c5f74'], [0.38, '#647589'], [0.76, '#8896a4'], [1, '#9ea9b4']], 0.16, { rainbow: 0.38 }),
-      [
-        c('field003', 0.12, 7, 0.86, '#3a4d61', '#a2b5c7', 1, { taper: 0.46, soft: 0.22 }),
-        c('field006', 0.55, 14, 0.55, '#42556a', '#b6c6d5', 0.92, { taper: 0.42, soft: 0.24 }),
-      ],
+      showerClouds(1, '#3a4d61', '#a2b5c7', '#42556a', '#b6c6d5'),
       rainEmitter(1),
       { tiles: [...rainTile(0.04), dropsTile(0.5, 230)] },
     ),
     night: variant(
       sky([[0, '#101722'], [0.38, '#1e2837'], [0.76, '#334052'], [1, '#495568']], 0.04),
-      [
-        c('field003', 0.12, 7, 0.86, '#131a26', '#54637a', 1, { taper: 0.46, soft: 0.22 }),
-        c('field006', 0.55, 14, 0.55, '#182131', '#617089', 0.92, { taper: 0.42, soft: 0.24 }),
-      ],
+      showerClouds(1, '#131a26', '#54637a', '#182131', '#617089'),
       rainEmitter(1),
       { tiles: [...rainTile(0.035), dropsTile(0.46, 230)], tint: '#c3d0e4' },
     ),
@@ -686,19 +612,13 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Heavy Rain',
     day: variant(
       sky([[0, '#2f3d4d'], [0.4, '#45576c'], [0.78, '#607386'], [1, '#7a8898']], 0.1),
-      [
-        c('field006', 0.3, 14, 0.95, '#1a2632', '#788b9e', 1, { taper: 0.5, soft: 0.22 }),
-        c('field003', 0.72, 28, 0.72, '#243241', '#93a5b7', 0.95, { taper: 0.46, soft: 0.24 }),
-      ],
+      heavyClouds(1, '#1a2632', '#788b9e', '#243241', '#93a5b7'),
       heavyRainEmitter(1),
       { tiles: [...rainTile(0.7182241678238 * 0.1199999973178, 375 / 0.4), dropsTile(0.68, 300)] },
     ),
     night: variant(
       sky([[0, '#080d15'], [0.4, '#151f2d'], [0.78, '#27354a'], [1, '#3a475b']], 0.03),
-      [
-        c('field006', 0.3, 14, 0.95, '#0a1019', '#3d4b60', 1, { taper: 0.5, soft: 0.22 }),
-        c('field003', 0.72, 28, 0.72, '#101a28', '#48586e', 0.95, { taper: 0.46, soft: 0.24 }),
-      ],
+      heavyClouds(1, '#0a1019', '#3d4b60', '#101a28', '#48586e'),
       heavyRainEmitter(1),
       { tiles: [...rainTile(0.08, 375 / 0.4), dropsTile(0.62, 300)], tint: '#b8c7dc' },
     ),
@@ -709,10 +629,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Thunderstorm',
     day: variant(
       sky([[0, '#1a202c'], [0.45, '#2f3a4c'], [1, '#596577']], 0.04),
-      [
-        c('field005', 0.18, 10, 0.96, '#111722', '#6c7a8f', 1, { taper: 0.52, soft: 0.24 }),
-        c('field006', 0.62, 22, 0.85, '#18212f', '#8796a9', 0.95, { taper: 0.46, soft: 0.24 }),
-      ],
+      thunderClouds(1, '#111722', '#6c7a8f', '#18212f', '#8796a9'),
       thunderEmitter(),
       {
         tiles: [...rainTile(0.075, 375 / 0.4), dropsTile(0.55, 280)],
@@ -735,10 +652,7 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     ),
     night: variant(
       sky([[0, '#04070d'], [0.45, '#0f1522'], [1, '#222a3c']], 0.01),
-      [
-        c('field005', 0.18, 10, 0.96, '#070b12', '#39465c', 1, { taper: 0.52, soft: 0.24 }),
-        c('field006', 0.62, 22, 0.85, '#0c1220', '#4c5b74', 0.95, { taper: 0.46, soft: 0.24 }),
-      ],
+      thunderClouds(1, '#070b12', '#39465c', '#0c1220', '#4c5b74'),
       thunderEmitter(),
       {
         tiles: [...rainTile(0.07, 375 / 0.4), dropsTile(0.5, 280)],
@@ -766,19 +680,13 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Sleet',
     day: variant(
       sky([[0, '#4c5d70'], [0.5, '#768799'], [1, '#aebac5']], 0.07, { rainbow: 0.26 }),
-      [
-        c('field003', 0.22, 8, 0.9, '#5c6d80', '#c6d0da', 0.95, { taper: 0.48, soft: 0.23 }),
-        c('field006', 0.66, 16, 0.6, '#6a7b8e', '#d2dbe3', 0.85, { taper: 0.44, soft: 0.24 }),
-      ],
+      showerClouds(0.86, '#5c6d80', '#c6d0da', '#6a7b8e', '#d2dbe3'),
       sleetEmitter(1),
       { tiles: [...rainTile(0.025), dropsTile(0.32, 190), snowTile(0.34, 80)], tint: '#eef3fa' },
     ),
     night: variant(
       sky([[0, '#0f1622'], [0.5, '#212b3b'], [1, '#384456']], 0.02),
-      [
-        c('field003', 0.22, 8, 0.9, '#1c2537', '#5c6b81', 0.95, { taper: 0.48, soft: 0.23 }),
-        c('field006', 0.66, 16, 0.6, '#202a3c', '#65748b', 0.85, { taper: 0.44, soft: 0.24 }),
-      ],
+      showerClouds(0.86, '#1c2537', '#5c6b81', '#202a3c', '#65748b'),
       sleetEmitter(1),
       { tiles: [...rainTile(0.022), dropsTile(0.28, 190), snowTile(0.3, 80)], tint: '#d5dfee' },
     ),
@@ -789,40 +697,15 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Snow',
     day: variant(
       sky([[0, '#5d6c80'], [0.5, '#8190a3'], [1, '#adb9c7']], 0.06),
-      [],
+      showerClouds(0.83, '#65778e', '#c8d5e4', '#71859d', '#dce7f2'),
       snowEmitter(1),
-      {
-        tiles: [snowTile(0.55, 85)],
-        backdrops: [
-          bd('overcastBand', -150, 860, 3, 5, 0.88, {
-            fade: { top: 0.05, bottom: 0.76 },
-            tint: [0.76, 0.81, 0.88],
-          }),
-          bd('cumulusNeutral', -40, 620, 2, 11, 0.5, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.86, 0.9, 0.95],
-          }),
-        ],
-      },
+      { tiles: [snowTile(0.55, 85)] },
     ),
     night: variant(
       sky([[0, '#111827'], [0.5, '#1c2638'], [1, '#2b354b']], 0.02),
-      [],
+      showerClouds(0.83, '#162033', '#566780', '#1b283c', '#687c98'),
       snowEmitter(1),
-      {
-        tint: '#dfe7ff',
-        tiles: [snowTile(0.5, 85)],
-        backdrops: [
-          bd('overcastBand', -150, 900, 3, 5, 0.92, {
-            fade: { top: 0.05, bottom: 0.72 },
-            tint: [0.42, 0.48, 0.6],
-          }),
-          bd('cumulusStorm', -40, 700, 2, 9, 0.82, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.46, 0.52, 0.65],
-          }),
-        ],
-      },
+      { tint: '#dfe7ff', tiles: [snowTile(0.5, 85)] },
     ),
   },
   heavySnow: {
@@ -831,40 +714,15 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
     sub: 'Heavy Snow',
     day: variant(
       sky([[0, '#4c5b6f'], [0.5, '#6f7e90'], [1, '#96a4b3']], 0.03),
-      [],
+      heavyClouds(0.96, '#405168', '#a2b4ca', '#4e6077', '#becfe0'),
       snowEmitter(1.7, 1.15),
-      {
-        tiles: [snowTile(0.72, 110)],
-        backdrops: [
-          bd('overcastBand', -150, 880, 3, 6, 0.94, {
-            fade: { top: 0.05, bottom: 0.76 },
-            tint: [0.62, 0.68, 0.76],
-          }),
-          bd('cumulusNeutral', -40, 640, 2, 12, 0.6, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.74, 0.79, 0.86],
-          }),
-        ],
-      },
+      { tiles: [snowTile(0.72, 110)] },
     ),
     night: variant(
       sky([[0, '#0d1423'], [0.5, '#172133'], [1, '#242f45']], 0.01),
-      [],
+      heavyClouds(0.96, '#0e1726', '#435570', '#142037', '#50647e'),
       snowEmitter(1.7, 1.15),
-      {
-        tint: '#cdd8f0',
-        tiles: [snowTile(0.68, 110)],
-        backdrops: [
-          bd('overcastBand', -150, 920, 3, 6, 0.95, {
-            fade: { top: 0.05, bottom: 0.72 },
-            tint: [0.36, 0.42, 0.54],
-          }),
-          bd('cumulusStorm', -40, 720, 2, 10, 0.88, {
-            fade: { top: 0.04, bottom: 0.6 },
-            tint: [0.4, 0.46, 0.6],
-          }),
-        ],
-      },
+      { tint: '#cdd8f0', tiles: [snowTile(0.68, 110)] },
     ),
   },
   fog: {
@@ -875,20 +733,14 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
       sky([[0, '#8e99a3'], [0.5, '#aab4bd'], [1, '#c7ced5']], 0, {
         veil: { color: '#c9d1d7', amount: 0.35 },
       }),
-      [
-        c('field002', 0.2, 4, 0.65, '#a5b0ba', '#d8dfe5', 0.95, { taper: 0.62, soft: 0.32 }),
-        c('field003', 0.6, 7, 0.45, '#b2bcc5', '#e3e9ee', 0.9, { taper: 0.58, soft: 0.3 }),
-      ],
+      showerClouds(0.7, '#a5b0ba', '#d8dfe5', '#b2bcc5', '#e3e9ee'),
       emptyEmitter(),
     ),
     night: variant(
       sky([[0, '#1a212b'], [0.5, '#2c343f'], [1, '#424b57']], 0, {
         veil: { color: '#3b434e', amount: 0.32 },
       }),
-      [
-        c('field002', 0.2, 4, 0.65, '#28303b', '#5a6573', 0.95, { taper: 0.62, soft: 0.32 }),
-        c('field003', 0.6, 7, 0.45, '#2e3743', '#667282', 0.9, { taper: 0.58, soft: 0.3 }),
-      ],
+      showerClouds(0.7, '#28303b', '#5a6573', '#2e3743', '#667282'),
       emptyEmitter(),
     ),
   },
@@ -901,21 +753,15 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         veil: { color: '#c4b28c', amount: 0.28 },
         sun: { x: 0.72, y: 0.2, radius: 0.028, color: '#ffe1a4', intensity: 0.5 },
       }),
-      [
-        c('field002', 0.25, 5, 0.55, '#9b8e77', '#d9ccb2', 0.85, { taper: 0.55, soft: 0.28 }),
-        c('field004', 0.7, 9, 0.35, '#a39680', '#e1d6bd', 0.7, { taper: 0.52, soft: 0.28 }),
-      ],
+      showerClouds(0.38, '#9b8e77', '#d9ccb2', '#a39680', '#e1d6bd'),
       emptyEmitter(),
     ),
     night: variant(
       sky([[0, '#1b1815'], [0.5, '#302a22'], [1, '#473e32']], 0, {
         veil: { color: '#483f32', amount: 0.26 },
-        moon: { x: 0.72, y: 0.16, radius: 0.032, intensity: 0.35 },
+        moon: { x: 0.72, y: 0.16, radius: 0.022, intensity: 0.35 },
       }),
-      [
-        c('field002', 0.25, 5, 0.55, '#2a241d', '#5b5142', 0.85, { taper: 0.55, soft: 0.28 }),
-        c('field004', 0.7, 9, 0.35, '#2e2821', '#655b4b', 0.7, { taper: 0.52, soft: 0.28 }),
-      ],
+      showerClouds(0.38, '#2a241d', '#5b5142', '#2e2821', '#655b4b'),
       emptyEmitter(),
     ),
   },
@@ -928,22 +774,16 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         veil: { color: '#c79a5f', amount: 0.3 },
         sun: { x: 0.68, y: 0.22, radius: 0.03, color: '#ffd089', intensity: 0.6 },
       }),
-      [
-        c('field002', 0.3, 8, 0.6, '#8d6a44', '#dab98a', 0.85, { taper: 0.52, soft: 0.28 }),
-        c('field004', 0.72, 14, 0.45, '#98734a', '#e1c497', 0.75, { taper: 0.5, soft: 0.28 }),
-      ],
+      showerClouds(0.46, '#8d6a44', '#dab98a', '#98734a', '#e1c497'),
       dustEmitter(),
       { tint: '#d8b98a' },
     ),
     night: variant(
       sky([[0, '#261c12'], [0.5, '#3a2b1c'], [1, '#524027']], 0, {
         veil: { color: '#45341f', amount: 0.28 },
-        moon: { x: 0.7, y: 0.17, radius: 0.03, intensity: 0.3 },
+        moon: { x: 0.7, y: 0.17, radius: 0.022, intensity: 0.3 },
       }),
-      [
-        c('field002', 0.3, 8, 0.6, '#3a2c1d', '#6d5638', 0.85, { taper: 0.52, soft: 0.28 }),
-        c('field004', 0.72, 14, 0.45, '#3f3020', '#786040', 0.75, { taper: 0.5, soft: 0.28 }),
-      ],
+      showerClouds(0.46, '#3a2c1d', '#6d5638', '#3f3020', '#786040'),
       dustEmitter(),
       { tint: '#b99a6d' },
     ),
@@ -958,16 +798,16 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         rays: 0.1,
         flare: 0.05,
       }),
-      [c('field004', 0.15, 6, 0.35, '#d7d2c0', '#fffaf0', 0.2, { taper: 0.5, soft: 0.28 })],
+      showerClouds(0.12, '#d7d2c0', '#fffaf0', '#e4d6be', '#fff5df'),
       emptyEmitter(),
     ),
     night: variant(
       sky([[0, '#181326'], [0.5, '#2a1f34'], [1, '#4a3036']], 0.05, {
         stars: 0.75,
-        moon: { x: 0.76, y: 0.15, radius: 0.045, intensity: 1 },
+        moon: { x: 0.76, y: 0.15, radius: 0.03, intensity: 1 },
         meteor: { minGap: 7, maxGap: 14, strength: 0.7 },
       }),
-      [c('field004', 0.15, 6, 0.3, '#241c2e', '#4a3d52', 0.14, { taper: 0.5, soft: 0.28 })],
+      showerClouds(0.12, '#241c2e', '#4a3d52', '#302639', '#594b60'),
       emptyEmitter(),
     ),
   },
@@ -980,16 +820,16 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
         sun: { x: 0.5, y: 0.17, radius: 0.028, color: '#f2f7ff', intensity: 0.75 },
         rays: 0.12,
       }),
-      [c('field004', 0.45, 7, 0.5, '#cbdbea', '#ffffff', 0.35, { taper: 0.5, soft: 0.26 })],
+      showerClouds(0.3, '#cbdbea', '#ffffff', '#bfd1e5', '#f1f7ff'),
       emptyEmitter(),
     ),
     night: variant(
       sky([[0, '#091120'], [0.5, '#142338'], [1, '#243a54']], 0.02, {
         stars: 1,
-        moon: { x: 0.71, y: 0.18, radius: 0.045, intensity: 1 },
+        moon: { x: 0.71, y: 0.18, radius: 0.03, intensity: 1 },
         meteor: { minGap: 6, maxGap: 12, strength: 0.85 },
       }),
-      [c('field004', 0.45, 7, 0.35, '#172338', '#364a66', 0.2, { taper: 0.5, soft: 0.26 })],
+      showerClouds(0.3, '#172338', '#364a66', '#1a2b42', '#475d79'),
       emptyEmitter(),
     ),
   },
@@ -997,9 +837,9 @@ export const SCENES: Record<SceneKey, SceneSpec> = {
 
 /** 背景辉光默认分配：白天用 glowDay，夜晚用 glowNight；雪夜/雨夹雪夜用对应变体 */
 const BG_GLOW_OPACITY: Partial<Record<SceneKey, [day: number, night: number]>> = {
-  clear: [0.35, 0.1],
-  partlyCloudy: [0.4, 0.12],
-  cloudy: [0.5, 0.2],
+  clear: [0.16, 0.06],
+  partlyCloudy: [0.22, 0.09],
+  cloudy: [0, 0.2],
   overcast: [0.55, 0.35],
   thunderstorm: [0.45, 0.6],
   heavyRain: [0.6, 0.75],
