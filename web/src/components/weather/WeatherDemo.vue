@@ -1,24 +1,33 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
-import { CONDITION_KEYS, CONDITIONS, isConditionKey } from './conditions'
-import type { ConditionKey, FrameStats } from './types'
+import { SCENE_KEYS, SCENES, isSceneKey, isTimeOfDay } from './conditions'
+import type { FrameStats, SceneKey, TimeOfDay } from './types'
 
-function initialCondition(): ConditionKey {
+function initialCondition(): SceneKey {
   const h = window.location.hash.slice(1)
-  return isConditionKey(h) ? h : 'rain'
+  const param = new URLSearchParams(window.location.search).get('weather')
+  if (isSceneKey(h)) return h
+  if (param !== null && isSceneKey(param)) return param
+  return 'rain'
 }
 
-const condition = ref<ConditionKey>(initialCondition())
+function initialTod(): TimeOfDay {
+  const raw = new URLSearchParams(window.location.search).get('tod')
+  return raw !== null && isTimeOfDay(raw) ? raw : 'day'
+}
 
-/** 云量百分比：默认取当前条件的 vfx.cover，可用 ?cover=0..100 覆盖（方便调试/分享） */
-function initialCover(k: ConditionKey): number {
+const condition = ref<SceneKey>(initialCondition())
+const tod = ref<TimeOfDay>(initialTod())
+
+/** 云量百分比：可用 ?cover=0..100 覆盖（方便调试/分享） */
+function initialCover(k: SceneKey): number {
   const raw = new URLSearchParams(window.location.search).get('cover')
   if (raw !== null) {
     const n = Number(raw)
     if (Number.isFinite(n)) return Math.min(100, Math.max(0, Math.round(n)))
   }
-  return Math.round(CONDITIONS[k].vfx.cover * 100)
+  return Math.round(SCENES[k].day.vfx.cover * 100)
 }
 
 /** 云高滑杆：0 = 最低（云层整体下移到最下），100 = 最高（整体上移），50 = 默认位置；?height=0..100 覆盖 */
@@ -38,11 +47,11 @@ const stats = ref<FrameStats | null>(null)
 
 watch(condition, (k) => {
   history.replaceState(null, '', `#${k}`)
-  coverPct.value = Math.round(CONDITIONS[k].vfx.cover * 100)
+  coverPct.value = Math.round(SCENES[k].day.vfx.cover * 100)
   heightPct.value = 50
 })
 
-const sub = computed(() => CONDITIONS[condition.value].sub)
+const sub = computed(() => SCENES[condition.value].sub)
 
 function onStats(s: FrameStats): void {
   stats.value = s
@@ -53,7 +62,7 @@ const hudText = computed(() => {
   if (!s) return ''
   const t = s.tile
   return (
-    `${s.key} · cells ${s.cells} · vfx ${s.clouds} · cover ${Math.round(s.cover * 100)}% · y ${Math.round(s.cloudShift)} · view ${Math.round(s.viewW)}×${Math.round(s.viewH)} · scale ${s.scale.toFixed(3)} · span ×${s.birthScale.toFixed(2)}\n` +
+    `${s.key}/${s.tod} · cells ${s.cells} · vfx ${s.clouds} · cover ${Math.round(s.cover * 100)}% · y ${Math.round(s.cloudShift)} · view ${Math.round(s.viewW)}×${Math.round(s.viewH)} · scale ${s.scale.toFixed(3)} · span ×${s.birthScale.toFixed(2)}\n` +
     (t
       ? `tile  ${t.period}pt  ${t.speed.toFixed(1)}/s  α ${t.opacity.toFixed(4)}  scroll ${t.scroll.toFixed(1)}\n`
       : 'tile  —\n') +
@@ -63,9 +72,20 @@ const hudText = computed(() => {
 </script>
 
 <template>
-  <WeatherBackground :condition="condition" :cover="coverPct / 100" :cloud-shift="cloudShift" @stats="onStats" />
+  <WeatherBackground
+    :condition="condition"
+    :tod="tod"
+    :cover="coverPct / 100"
+    :cloud-shift="cloudShift"
+    @stats="onStats"
+  />
 
   <div class="clouds">
+    <div class="row">
+      <span class="lbl">昼夜</span>
+      <button type="button" class="seg" :class="{ on: tod === 'day' }" @click="tod = 'day'">白天</button>
+      <button type="button" class="seg" :class="{ on: tod === 'night' }" @click="tod = 'night'">夜晚</button>
+    </div>
     <label class="row">
       <span class="lbl">云量</span>
       <input v-model.number="coverPct" type="range" min="0" max="100" step="1" aria-label="云量" />
@@ -86,13 +106,13 @@ const hudText = computed(() => {
 
   <div class="tabs">
     <button
-      v-for="k in CONDITION_KEYS"
+      v-for="k in SCENE_KEYS"
       :key="k"
       :class="{ on: k === condition }"
       type="button"
       @click="condition = k"
     >
-      {{ CONDITIONS[k].label }}
+      {{ SCENES[k].label }}
     </button>
   </div>
 
@@ -133,7 +153,10 @@ const hudText = computed(() => {
   bottom: 22px;
   transform: translateX(-50%);
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  max-width: 94vw;
   padding: 5px;
   border-radius: 14px;
   background: rgba(20, 28, 38, 0.38);
@@ -144,8 +167,8 @@ const hudText = computed(() => {
   border: 0;
   background: transparent;
   color: rgba(255, 255, 255, 0.72);
-  font: 13px/1 inherit;
-  padding: 8px 14px;
+  font: 12px/1 inherit;
+  padding: 7px 10px;
   border-radius: 10px;
   cursor: pointer;
 }
@@ -191,6 +214,20 @@ const hudText = computed(() => {
 .clouds .lbl {
   opacity: 0.8;
   white-space: nowrap;
+}
+.clouds .seg {
+  border: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.8);
+  font: inherit;
+  cursor: pointer;
+}
+.clouds .seg.on {
+  background: rgba(255, 255, 255, 0.92);
+  color: #1c2733;
+  font-weight: 600;
 }
 .clouds input[type='range'] {
   width: 120px;

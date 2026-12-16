@@ -1,7 +1,8 @@
-import { CLOUD_TEXTURES, SPRITES, tileSrc } from './assets'
-import { BASE_SCALE, CLOUD_HEIGHT, CLOUD_TOP, CONDITIONS, DH, DW } from './conditions'
+import { CLOUD_TEXTURES, SPRITES, moonSrc, sunRaysSrc, tileSrc } from './assets'
+import { BASE_SCALE, CLOUD_HEIGHT, CLOUD_TOP, DH, DW, SCENES } from './conditions'
 import {
   FS_CLOUD_FIELD,
+  FS_OVERLAY,
   FS_PART,
   FS_SKY,
   FS_TILE,
@@ -10,12 +11,13 @@ import {
 } from './shaders'
 import type {
   CloudTextureKey,
-  ConditionKey,
-  ConditionSpec,
   FadeSpec,
   FrameStats,
   KeyframesSpec,
+  SceneKey,
   SpriteKey,
+  TimeOfDay,
+  WeatherVariant,
 } from './types'
 
 interface Particle {
@@ -98,8 +100,6 @@ function loadTexture(
 
 /** valueOverDistance：锚在左上角 (0,0)，[0.65, 1, 0] 三段线性 */
 function fadeAt(x: number, y: number, f: FadeSpec, worldW: number, viewH: number): number {
-  // 画布不再随视口缩放，把 x/y 分别压回 640×1136 的设计比例，
-  // 让 radial 淡出始终铺满整个视口（底部淡出到 0，右上角不被衰减成透明）
   const fx = worldW > DW ? (x * DW) / worldW : x
   const fy = (y * DH) / (viewH > 0 ? viewH : DH)
   const n = clamp01(Math.hypot(fx, fy) / f.falloff)
@@ -125,9 +125,9 @@ function kfAt(kf: KeyframesSpec, t: number): number {
 }
 
 /**
- * caml 场景的 WebGL2 重放器。与框架无关：
+ * 天气场景的 WebGL2 重放器。与框架无关：
  * - resize(w, h, dpr) 由外部（ResizeObserver）喂入
- * - setCondition(key) 切换天气
+ * - setCondition(scene, tod) 切换场景 + 白天/夜晚形态
  * - start() / stop() 控制 rAF
  * - onStats 每 ~200ms 回调一次，供 HUD 使用
  */
@@ -141,12 +141,20 @@ export class WeatherRenderer {
   private readonly pTile: WebGLProgram
   private readonly pPart: WebGLProgram
   private readonly pCloud: WebGLProgram
+  private readonly pOverlay: WebGLProgram
 
   private readonly uSky: {
     stops: WebGLUniformLocation | null
     n: WebGLUniformLocation | null
     glow: WebGLUniformLocation | null
     aspect: WebGLUniformLocation | null
+    time: WebGLUniformLocation | null
+    star: WebGLUniformLocation | null
+    sun: WebGLUniformLocation | null
+    sunColor: WebGLUniformLocation | null
+    moon: WebGLUniformLocation | null
+    veil: WebGLUniformLocation | null
+    flash: WebGLUniformLocation | null
   }
   private readonly uTile: {
     vp: WebGLUniformLocation | null
@@ -160,6 +168,7 @@ export class WeatherRenderer {
     xf: WebGLUniformLocation | null
     oy: WebGLUniformLocation | null
     sprite: WebGLUniformLocation | null
+    tint: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
   private readonly uCloud: {
@@ -170,31 +179,44 @@ export class WeatherRenderer {
     shadow: WebGLUniformLocation | null
     light: WebGLUniformLocation | null
     opacity: WebGLUniformLocation | null
+    flash: WebGLUniformLocation | null
+    tex: WebGLUniformLocation | null
+  }
+  private readonly uOverlay: {
+    opacity: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
 
   private readonly partVAO: WebGLVertexArrayObject | null
   private readonly cornerBuf: WebGLBuffer | null
   private readonly instBuf: WebGLBuffer | null
-  private readonly instData = new Float32Array(MAX_INST * 4)
   private readonly skyStopsBuf = new Float32Array(6 * 4)
+  private readonly moonInst = new Float32Array(4)
 
   private tex: {
     tile: WebGLTexture
+    moon: WebGLTexture
+    rays: WebGLTexture
     of: Record<SpriteKey, WebGLTexture>
     clouds: Record<CloudTextureKey, WebGLTexture>
   } | null = null
   private loaded = false
 
-  private curKey: ConditionKey = 'rain'
-  private cond: ConditionSpec = CONDITIONS.rain
+  private curKey: SceneKey = 'rain'
+  private curTod: TimeOfDay = 'day'
+  private cond: WeatherVariant = SCENES.rain.day
   private pools: Particle[][] = []
   private acc: number[] = []
+  private cellSprites: SpriteKey[] = []
+  private batches = new Map<SpriteKey, { data: Float32Array; count: number }>()
   private simT = 0
   /** 运行时云量覆盖（0..1）；null 表示用当前条件的默认云量 */
   private coverOverride: number | null = null
   /** 运行时云层纵向偏移（设计单位）：整体平移云层位置，不改变云层高度/尺度 */
   private cloudShift = 0
+
+  private flash = 0
+  private flashTimer = 0
 
   private cssW = 0
   private cssH = 0
@@ -240,6 +262,13 @@ export class WeatherRenderer {
       n: loc(this.pSky, 'u_n'),
       glow: loc(this.pSky, 'u_glow'),
       aspect: loc(this.pSky, 'u_aspect'),
+      time: loc(this.pSky, 'u_time'),
+      star: loc(this.pSky, 'u_star'),
+      sun: loc(this.pSky, 'u_sun'),
+      sunColor: loc(this.pSky, 'u_sunColor'),
+      moon: loc(this.pSky, 'u_moon'),
+      veil: loc(this.pSky, 'u_veil'),
+      flash: loc(this.pSky, 'u_flash'),
     }
 
     this.pTile = linkProgram(gl, VS_FULL, FS_TILE)
@@ -257,6 +286,7 @@ export class WeatherRenderer {
       xf: loc(this.pPart, 'u_xf'),
       oy: loc(this.pPart, 'u_oy'),
       sprite: loc(this.pPart, 'u_sprite'),
+      tint: loc(this.pPart, 'u_tint'),
       tex: loc(this.pPart, 'u_tex'),
     }
 
@@ -269,7 +299,14 @@ export class WeatherRenderer {
       shadow: loc(this.pCloud, 'u_shadow'),
       light: loc(this.pCloud, 'u_light'),
       opacity: loc(this.pCloud, 'u_opacity'),
+      flash: loc(this.pCloud, 'u_flash'),
       tex: loc(this.pCloud, 'u_tex'),
+    }
+
+    this.pOverlay = linkProgram(gl, VS_FULL, FS_OVERLAY)
+    this.uOverlay = {
+      opacity: loc(this.pOverlay, 'u_opacity'),
+      tex: loc(this.pOverlay, 'u_tex'),
     }
 
     // 粒子 VAO：角点 + 实例数据
@@ -282,7 +319,7 @@ export class WeatherRenderer {
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     gl.bindBuffer(gl.ARRAY_BUFFER, instBuf)
-    gl.bufferData(gl.ARRAY_BUFFER, this.instData.byteLength, gl.DYNAMIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER, MAX_INST * 4 * 4, gl.DYNAMIC_DRAW)
     gl.enableVertexAttribArray(1)
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 16, 0)
     gl.vertexAttribDivisor(1, 1)
@@ -292,33 +329,45 @@ export class WeatherRenderer {
     this.instBuf = instBuf
   }
 
-  /** 加载贴图（tile + 两种粒子贴图 + VFX 云层），完成后才能 start() */
+  /** 加载贴图（tile + 粒子贴图 + 云层 + 月亮/太阳光线），完成后才能 start() */
   async load(): Promise<void> {
     const gl = this.gl
     const cloudEntries = Object.entries(CLOUD_TEXTURES) as [
       CloudTextureKey,
       { src: string; w: number; h: number },
     ][]
-    const [tile, drop, snow, cloudList] = await Promise.all([
+    const spriteEntries = Object.entries(SPRITES) as [
+      SpriteKey,
+      { src: string; w: number; h: number },
+    ][]
+    const [tile, moon, rays, spriteList, cloudList] = await Promise.all([
       loadTexture(gl, tileSrc),
-      loadTexture(gl, SPRITES.drop.src),
-      loadTexture(gl, SPRITES.snow.src),
+      loadTexture(gl, moonSrc, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE),
+      loadTexture(gl, sunRaysSrc, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE),
+      Promise.all(
+        spriteEntries.map(([, meta]) => loadTexture(gl, meta.src, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE)),
+      ),
       Promise.all(
         cloudEntries.map(([, meta]) => loadTexture(gl, meta.src, gl.REPEAT, gl.CLAMP_TO_EDGE)),
       ),
     ])
     if (this.destroyed) {
       gl.deleteTexture(tile)
-      gl.deleteTexture(drop)
-      gl.deleteTexture(snow)
+      gl.deleteTexture(moon)
+      gl.deleteTexture(rays)
+      for (const t of spriteList) gl.deleteTexture(t)
       for (const t of cloudList) gl.deleteTexture(t)
       return
     }
+    const of = {} as Record<SpriteKey, WebGLTexture>
+    spriteEntries.forEach(([key], i) => {
+      of[key] = spriteList[i]!
+    })
     const clouds = {} as Record<CloudTextureKey, WebGLTexture>
     cloudEntries.forEach(([key], i) => {
       clouds[key] = cloudList[i]!
     })
-    this.tex = { tile, of: { drop, snow }, clouds }
+    this.tex = { tile, moon, rays, of, clouds }
     this.loaded = true
   }
 
@@ -342,19 +391,19 @@ export class WeatherRenderer {
     this.oy = 0
     this.updateSpan()
 
-    // 拖拽结束后重置一次：新露出的区域直接填满稳态密度（否则雪要等 4~6 秒才铺满）
+    // 拖拽结束后重置一次：新露出的区域直接填满稳态密度
     if (this.loaded && !this.destroyed) {
       if (this.resizeTimer !== null) clearTimeout(this.resizeTimer)
       this.resizeTimer = setTimeout(() => {
         this.resizeTimer = null
-        if (!this.destroyed) this.resetCondition(this.curKey)
+        if (!this.destroyed) this.resetCondition(this.curKey, this.curTod)
       }, 120)
     }
   }
 
-  setCondition(k: ConditionKey): void {
+  setCondition(k: SceneKey, tod: TimeOfDay): void {
     if (this.destroyed) return
-    this.resetCondition(k)
+    this.resetCondition(k, tod)
   }
 
   /** 运行时设置云量（0..1）；传 null 恢复用条件默认云量 */
@@ -395,8 +444,9 @@ export class WeatherRenderer {
     const gl = this.gl
     if (this.tex) {
       gl.deleteTexture(this.tex.tile)
-      gl.deleteTexture(this.tex.of.drop)
-      gl.deleteTexture(this.tex.of.snow)
+      gl.deleteTexture(this.tex.moon)
+      gl.deleteTexture(this.tex.rays)
+      for (const t of Object.values(this.tex.of)) gl.deleteTexture(t)
       for (const t of Object.values(this.tex.clouds)) gl.deleteTexture(t)
       this.tex = null
     }
@@ -407,28 +457,37 @@ export class WeatherRenderer {
     gl.deleteProgram(this.pTile)
     gl.deleteProgram(this.pPart)
     gl.deleteProgram(this.pCloud)
+    gl.deleteProgram(this.pOverlay)
     gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 
   private updateSpan(): void {
     const em = this.cond.emitter
-    const rightMargin = em.x0 + em.width - DW // rain: 10，snow: 30
+    const rightMargin = em.x0 + em.width - DW
     const right = Math.max(DW, this.ww) + rightMargin
     this.spanLeft = em.x0
     this.spanWidth = right - this.spanLeft
-    this.birthScale = this.spanWidth / em.width // 发射线变长多少倍，出生率就乘多少 → 面密度不变
+    this.birthScale = this.spanWidth / Math.max(em.width, 1)
   }
 
-  private resetCondition(k: ConditionKey): void {
+  private resetCondition(k: SceneKey, tod: TimeOfDay): void {
     this.curKey = k
-    this.cond = CONDITIONS[k]
-    this.pools = this.cond.emitter.cells.map(() => [])
-    this.acc = this.cond.emitter.cells.map(() => 0)
+    this.curTod = tod
+    this.cond = SCENES[k][tod]
+    const cells = this.cond.emitter.cells
+    this.pools = cells.map(() => [])
+    this.acc = cells.map(() => 0)
+    this.cellSprites = cells.map((c) => c.sprite ?? 'drop')
+    this.batches.clear()
     this.simT = 0
+    this.flash = 0
+    const l = this.cond.lightning
+    this.flashTimer = l ? (l.minGap ?? 3) * (0.4 + Math.random() * 0.6) : 0
     this.updateSpan()
     // 预热到稳态（对应 caml 里 beginTime=-100/-30 的作用）
     const steps = Math.round((this.cond.emitter.prewarm || 2) * 60)
     for (let i = 0; i < steps; i++) this.step(1 / 60)
+    this.flash = 0
   }
 
   private frame = (now: number): void => {
@@ -445,14 +504,42 @@ export class WeatherRenderer {
     this.raf = requestAnimationFrame(this.frame)
   }
 
+  private getBatch(key: SpriteKey): { data: Float32Array; count: number } {
+    let b = this.batches.get(key)
+    if (!b) {
+      b = { data: new Float32Array(MAX_INST * 4), count: 0 }
+      this.batches.set(key, b)
+    }
+    return b
+  }
+
+  private updateLightning(dt: number): void {
+    const l = this.cond.lightning
+    if (!l) {
+      this.flash = 0
+      return
+    }
+    this.flashTimer -= dt
+    if (this.flashTimer <= 0) {
+      const min = l.minGap ?? 3
+      const max = l.maxGap ?? 8
+      this.flash = 1
+      this.flashTimer = min + Math.random() * Math.max(0.1, max - min)
+    }
+    this.flash = Math.max(0, this.flash - dt * 5.5)
+  }
+
   private step(dt: number): number {
     const em = this.cond.emitter
     const cells = em.cells
     const ts = em.timeScale || 1
     const dts = dt * ts
     this.simT += dts
+    this.updateLightning(dts)
+    for (const b of this.batches.values()) b.count = 0
     const waveAx = em.wave ? em.wave.force * Math.sin(2 * Math.PI * em.wave.frequency * this.simT) : 0
     let n = 0
+    if (!cells.length) return 0
 
     for (let ci = 0; ci < cells.length; ci++) {
       const c = cells[ci]!
@@ -478,6 +565,7 @@ export class WeatherRenderer {
 
       const xAcc = c.kf ? kfAt(c.kf, this.simT) : c.xAcc || 0
       const yAcc = c.yAcc || 0
+      const sprite = this.cellSprites[ci] ?? 'drop'
       let j = 0
       for (let i = 0; i < pool.length; i++) {
         const p = pool[i]!
@@ -496,12 +584,16 @@ export class WeatherRenderer {
         }
         pool[j++] = p
         if (n < MAX_INST) {
-          const o = n * 4
-          this.instData[o] = p.x
-          this.instData[o + 1] = p.y
-          this.instData[o + 2] = p.s
-          this.instData[o + 3] = p.a * (em.fade ? fadeAt(p.x, p.y, em.fade, this.ww, this.vhd) : 1)
-          n++
+          const b = this.getBatch(sprite)
+          if (b.count < MAX_INST) {
+            const o = b.count * 4
+            b.data[o] = p.x
+            b.data[o + 1] = p.y
+            b.data[o + 2] = p.s
+            b.data[o + 3] = p.a * (em.fade ? fadeAt(p.x, p.y, em.fade, this.ww, this.vhd) : 1)
+            b.count++
+            n++
+          }
         }
       }
       pool.length = j
@@ -518,20 +610,45 @@ export class WeatherRenderer {
     gl.disable(gl.BLEND)
     gl.disable(gl.DEPTH_TEST)
 
-    // 1) 天空渐变（全屏三角）
+    const sky = this.cond.sky
+    const flash = this.flash * (this.cond.lightning?.strength ?? 1)
+
+    // 1) 天空（渐变 + 太阳/月亮光晕 + 星空 + 雾霾罩 + 闪电）
     {
-      const sky = this.cond.sky
       const st = sky.stops
       this.skyStopsBuf.fill(0)
       st.forEach(([pos, hex], i) => {
         const [r, g, b] = hex2rgb(hex)
         this.skyStopsBuf.set([r, g, b, pos], i * 4)
       })
+      const sun = sky.sun
+      const sunCol = hex2rgb(sun?.color ?? '#fff2cc')
+      const moon = sky.moon
+      const veil = sky.veil ? hex2rgb(sky.veil.color) : ([0, 0, 0] as [number, number, number])
       gl.useProgram(this.pSky)
       gl.uniform4fv(this.uSky.stops, this.skyStopsBuf)
       gl.uniform1i(this.uSky.n, st.length)
       gl.uniform1f(this.uSky.glow, sky.glow)
       gl.uniform1f(this.uSky.aspect, this.cssW / Math.max(this.cssH, 1))
+      gl.uniform1f(this.uSky.time, this.simT)
+      gl.uniform1f(this.uSky.star, sky.stars ?? 0)
+      gl.uniform4f(
+        this.uSky.sun,
+        sun?.x ?? 0,
+        sun?.y ?? 0,
+        sun?.radius ?? 0.032,
+        sun ? (sun.intensity ?? 1) : 0,
+      )
+      gl.uniform3f(this.uSky.sunColor, sunCol[0], sunCol[1], sunCol[2])
+      gl.uniform4f(
+        this.uSky.moon,
+        moon?.x ?? 0,
+        moon?.y ?? 0,
+        moon?.radius ?? 0.045,
+        moon ? (moon.intensity ?? 1) : 0,
+      )
+      gl.uniform4f(this.uSky.veil, veil[0], veil[1], veil[2], sky.veil?.amount ?? 0)
+      gl.uniform1f(this.uSky.flash, flash)
       gl.bindVertexArray(null)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
@@ -539,10 +656,35 @@ export class WeatherRenderer {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
-    // 2) VFX 云层（真实解码云贴图，位于天空与 caml 降水层之间）
-    this.drawClouds()
+    // 2) 太阳光线叠加（加色）
+    if (sky.rays && sky.rays > 0) {
+      gl.useProgram(this.pOverlay)
+      gl.uniform1i(this.uOverlay.tex, 0)
+      gl.uniform1f(this.uOverlay.opacity, sky.rays)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, tex.rays)
+      gl.bindVertexArray(null)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+    }
 
-    // 3) Tile 层：重复平铺 + 向下滚动
+    // 3) 月亮贴图（在云层后面）
+    if (sky.moon) {
+      const radius = sky.moon.radius ?? 0.045
+      const wx = (sky.moon.x * this.cssW - this.ox) / this.scale
+      const wy = sky.moon.y * this.vhd
+      this.moonInst[0] = wx
+      this.moonInst[1] = wy
+      this.moonInst[2] = radius * 2 * this.vhd
+      this.moonInst[3] = sky.moon.intensity ?? 1
+      this.drawSpriteBatch(tex.moon, 1, 1, this.moonInst.subarray(0, 4), 1, [1, 1, 1])
+    }
+
+    // 4) VFX 云层
+    this.drawClouds(flash)
+
+    // 5) Tile 层：重复平铺 + 向下滚动
     if (this.cond.tiles.length) {
       gl.useProgram(this.pTile)
       gl.uniform2f(this.uTile.vp, this.cssW, this.cssH)
@@ -559,26 +701,50 @@ export class WeatherRenderer {
       }
     }
 
-    // 3) 粒子：instanced quad
+    // 6) 粒子：按贴图分组绘制（雨夹雪等混合场景有多种粒子）
     if (nInst > 0) {
-      const sp = SPRITES[this.cond.sprite]
-      gl.useProgram(this.pPart)
-      gl.uniform4f(this.uPart.xf, this.scale, this.ox, this.cssW, this.cssH)
-      gl.uniform1f(this.uPart.oy, this.oy)
-      gl.uniform2f(this.uPart.sprite, sp.w, sp.h)
-      gl.uniform1i(this.uPart.tex, 0)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, tex.of[this.cond.sprite])
-      gl.bindVertexArray(this.partVAO)
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.instData.subarray(0, nInst * 4))
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nInst)
-      gl.bindVertexArray(null)
+      const tint = hex2rgb(this.cond.particleTint ?? '#ffffff')
+      for (const [key, batch] of this.batches) {
+        if (batch.count <= 0) continue
+        const sp = SPRITES[key]
+        this.drawSpriteBatch(
+          tex.of[key],
+          sp.w,
+          sp.h,
+          batch.data.subarray(0, batch.count * 4),
+          batch.count,
+          tint,
+        )
+      }
     }
   }
 
+  private drawSpriteBatch(
+    texture: WebGLTexture,
+    spriteW: number,
+    spriteH: number,
+    data: Float32Array,
+    count: number,
+    tint: [number, number, number],
+  ): void {
+    const gl = this.gl
+    gl.useProgram(this.pPart)
+    gl.uniform4f(this.uPart.xf, this.scale, this.ox, this.cssW, this.cssH)
+    gl.uniform1f(this.uPart.oy, this.oy)
+    gl.uniform2f(this.uPart.sprite, spriteW, spriteH)
+    gl.uniform3f(this.uPart.tint, tint[0], tint[1], tint[2])
+    gl.uniform1i(this.uPart.tex, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.bindVertexArray(this.partVAO)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instBuf)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data)
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    gl.bindVertexArray(null)
+  }
+
   /** VFX 云层：上半屏云场，按当前云量做阈值裁剪，图层叠加 */
-  private drawClouds(): void {
+  private drawClouds(flash: number): void {
     const gl = this.gl
     const tex = this.tex
     if (!tex) return
@@ -600,12 +766,12 @@ export class WeatherRenderer {
       gl.useProgram(this.pCloud)
       gl.uniform2f(this.uCloud.vp, this.cssW, this.cssH)
       gl.uniform3f(this.uCloud.map, this.scale, this.ox, this.oy)
-      // 所有层共用 CLOUD_TOP / CLOUD_HEIGHT；云高滑杆只在此基础上整体平移
       gl.uniform4f(this.uCloud.layer, period, CLOUD_TOP + this.cloudShift, CLOUD_HEIGHT, offset)
       gl.uniform4f(this.uCloud.shape, eff, c.taper ?? 0.42, c.soft ?? 0.09, 0.06)
       gl.uniform3f(this.uCloud.shadow, sr, sg, sb)
       gl.uniform3f(this.uCloud.light, lr, lg, lb)
       gl.uniform1f(this.uCloud.opacity, c.opacity)
+      gl.uniform1f(this.uCloud.flash, flash)
       gl.uniform1i(this.uCloud.tex, 0)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, cloudTex)
@@ -618,6 +784,7 @@ export class WeatherRenderer {
     const t = this.cond.tiles[0]
     this.onStats({
       key: this.curKey,
+      tod: this.curTod,
       cells: this.cond.emitter.cells.length,
       clouds: this.cond.vfx.clouds.length,
       cover: this.coverOverride ?? this.cond.vfx.cover,

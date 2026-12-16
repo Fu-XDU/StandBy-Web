@@ -1,14 +1,65 @@
-/** 支持的天气条件（对应 caml 文件：rain_day / heavyRain_day / snow_day） */
-export type ConditionKey = 'rain' | 'heavyRain' | 'snow'
+/** 支持的天气场景（对应 Apple caml 场景族，白天/夜晚各一套参数） */
+export type SceneKey =
+  | 'clear'
+  | 'partlyCloudy'
+  | 'cloudy'
+  | 'overcast'
+  | 'drizzle'
+  | 'rain'
+  | 'heavyRain'
+  | 'thunderstorm'
+  | 'sleet'
+  | 'snow'
+  | 'heavySnow'
+  | 'fog'
+  | 'haze'
+  | 'dust'
+  | 'hot'
+  | 'cold'
+
+/** 白天 / 夜晚（不做连续日照过渡，只做两套形态） */
+export type TimeOfDay = 'day' | 'night'
 
 /** 粒子贴图键 */
-export type SpriteKey = 'drop' | 'snow'
+export type SpriteKey = 'drop' | 'snow' | 'hail'
+
+export interface SunSpec {
+  /** 屏幕归一化位置（x 0..1 从左到右，y 0..1 从上到下） */
+  x: number
+  y: number
+  /** 半径（按视口高度归一化），默认 0.032 */
+  radius?: number
+  /** 光色，默认暖白 */
+  color?: string
+  /** 强度 0..1.2，默认 1 */
+  intensity?: number
+}
+
+export interface MoonSpec {
+  /** 屏幕归一化位置 */
+  x: number
+  y: number
+  /** 半径（按视口高度归一化），默认 0.045 */
+  radius?: number
+  /** 强度（月亮贴图透明度 + 光晕） */
+  intensity?: number
+}
 
 export interface SkySpec {
   /** [位置 0(顶)..1(底), '#rrggbb']，最多 6 个 */
   stops: [number, string][]
   /** 顶部云隙天光强度 */
   glow: number
+  /** 星空强度 0..1（夜间晴/少云） */
+  stars?: number
+  /** 雾/霾/沙尘的整屏色调覆盖 */
+  veil?: { color: string; amount: number }
+  /** 太阳（程序绘制圆盘 + 光晕） */
+  sun?: SunSpec
+  /** 月亮（贴图 moonPhase14 + 光晕） */
+  moon?: MoonSpec
+  /** 太阳光线叠加贴图（Hot-Sun-One）透明度，0 不显示 */
+  rays?: number
 }
 
 export interface TileSpec {
@@ -31,6 +82,8 @@ export interface KeyframesSpec {
 
 export interface CellSpec {
   name: string
+  /** 粒子贴图；不填默认 drop。雨夹雪等混合场景给不同 cell 指定不同贴图 */
+  sprite?: SpriteKey
   /** 单个 cell 的出生率（个 / 秒） */
   birthRate: number
   /** 寿命（秒，受 timeScale 影响） */
@@ -81,22 +134,40 @@ export interface EmitterSpec {
   fade: FadeSpec | null
 }
 
-export interface ConditionSpec {
-  key: ConditionKey
-  /** tab 上显示的名称 */
-  label: string
-  /** 卡片副标题 */
-  sub: string
-  sprite: SpriteKey
+/** 闪电闪烁参数 */
+export interface LightningSpec {
+  /** 两次闪电之间的最短/最长间隔（秒） */
+  minGap?: number
+  maxGap?: number
+  /** 闪光强度倍率，默认 1 */
+  strength?: number
+}
+
+/** 一种天气场景在某个昼夜形态下的全部渲染参数 */
+export interface WeatherVariant {
   sky: SkySpec
-  /** VFX 背景层（Decoded KTX 云层，绘制在天空与 caml 降水之间） */
+  /** VFX 背景层（Decoded KTX 云层，绘制在天空与降水之间） */
   vfx: VfxSpec
   tiles: TileSpec[]
   emitter: EmitterSpec
+  /** 粒子整体染色，默认白色 */
+  particleTint?: string
+  /** 雷暴闪光（有则随机触发） */
+  lightning?: LightningSpec
+}
+
+export interface SceneSpec {
+  key: SceneKey
+  /** 中文名 */
+  label: string
+  /** 英文副标题 */
+  sub: string
+  day: WeatherVariant
+  night: WeatherVariant
 }
 
 /** 已派生的云场贴图键：R = 覆盖密度（0..1 均匀分布），G = 云体明暗 */
-export type CloudTextureKey = 'field001' | 'field003' | 'field006'
+export type CloudTextureKey = 'field001' | 'field002' | 'field003' | 'field004' | 'field005' | 'field006'
 
 /**
  * 云层（全宽云场）：横向无缝平铺；覆盖密度按「云量」阈值裁剪出云形，
@@ -130,7 +201,8 @@ export interface VfxSpec {
 }
 
 export interface FrameStats {
-  key: ConditionKey
+  key: SceneKey
+  tod: TimeOfDay
   cells: number
   /** VFX 云层数量 */
   clouds: number

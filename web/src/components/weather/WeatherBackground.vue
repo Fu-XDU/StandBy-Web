@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { WeatherRenderer } from './WeatherRenderer'
-import type { ConditionKey, FrameStats } from './types'
+import type { FrameStats, SceneKey, TimeOfDay } from './types'
 
 const props = withDefaults(defineProps<{
-  condition: ConditionKey
+  condition: SceneKey
+  /** 白天 / 夜晚形态 */
+  tod?: TimeOfDay
   /** 云量 0..1（0 = 无云，1 = 满天） */
   cover: number
   /** 云层纵向偏移（设计单位，负值向上） */
@@ -14,6 +16,7 @@ const props = withDefaults(defineProps<{
   /** 是否相对父容器定位（嵌入时钟单元格时用 absolute，而不是全屏 fixed） */
   contained?: boolean
 }>(), {
+  tod: 'day',
   active: true,
   contained: false,
 })
@@ -64,7 +67,7 @@ onMounted(async () => {
     await renderer.load()
     if (destroyed || !renderer) return
     renderer.onStats = (s) => emit('stats', s)
-    renderer.setCondition(props.condition)
+    renderer.setCondition(props.condition, props.tod)
     renderer.setCloudCover(props.cover)
     renderer.setCloudShift(props.cloudShift)
     ready = true
@@ -79,9 +82,9 @@ function onWindowResize(): void {
 }
 
 watch(
-  () => props.condition,
-  (k) => {
-    renderer?.setCondition(k)
+  () => [props.condition, props.tod] as const,
+  ([k, tod]) => {
+    renderer?.setCondition(k, tod)
   },
 )
 

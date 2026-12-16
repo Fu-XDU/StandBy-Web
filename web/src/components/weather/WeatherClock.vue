@@ -2,25 +2,41 @@
   <div ref="rootEl" class="weather-clock">
     <WeatherBackground
       :condition="condition"
+      :tod="tod"
       :cover="coverPct / 100"
       :cloud-shift="cloudShift"
       :active="active"
       contained
     />
 
-    <!-- 开发用：切换天气场景与云层参数（仅 DEV 显示） -->
+    <!-- 开发用：和风天气码 / 昼夜 / 云层参数（仅 DEV 显示） -->
     <div v-if="isDev" class="weather-dev-panel">
+      <label class="weather-dev-row">
+        <span class="lbl">天气</span>
+        <select
+          v-model.number="code"
+          class="weather-dev-select"
+          aria-label="和风天气状况"
+          @pointerdown.stop
+          @change="onCodeChange"
+        >
+          <option v-for="item in QWEATHER_CONDITIONS" :key="item.code" :value="item.code">
+            {{ item.code }} {{ item.textZh }}
+          </option>
+        </select>
+      </label>
       <div class="weather-dev-switch">
         <button
-          v-for="k in CONDITION_KEYS"
-          :key="k"
+          v-for="t in TIME_OF_DAY_KEYS"
+          :key="t"
           type="button"
-          :class="{ on: k === condition }"
+          :class="{ on: t === tod }"
           @pointerdown.stop
-          @click.stop="selectCondition(k)"
+          @click.stop="selectTod(t)"
         >
-          {{ CONDITION_LABELS[k] }}
+          {{ t === 'day' ? '白天' : '夜晚' }}
         </button>
+        <span class="weather-dev-scene">{{ condition }}</span>
       </div>
       <label class="weather-dev-row">
         <span class="lbl">云量</span>
@@ -73,8 +89,9 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
-import { CONDITION_KEYS, isConditionKey } from './conditions'
-import type { ConditionKey } from './types'
+import { TIME_OF_DAY_KEYS, isSceneKey, isTimeOfDay } from './conditions'
+import { QWEATHER_BY_CODE, QWEATHER_CONDITIONS, qweatherCodeForScene, qweatherScene } from './qweather'
+import type { SceneKey, TimeOfDay } from './types'
 
 defineProps<{
   digits: string[]
@@ -84,19 +101,7 @@ defineProps<{
   isNightMode: boolean
 }>()
 
-// 暂时没有真实天气数据源：默认雨天，可用 ?weather=rain|heavyRain|snow 预览三种场景
-const CONDITION_LABELS: Record<ConditionKey, string> = {
-  rain: '雨',
-  heavyRain: '暴雨',
-  snow: '雪',
-}
-
 const isDev = import.meta.env.DEV
-
-function resolveCondition(): ConditionKey {
-  const raw = new URLSearchParams(window.location.search).get('weather')
-  return raw !== null && isConditionKey(raw) ? raw : 'rain'
-}
 
 function resolvePercent(key: string, fallback: number): number {
   const raw = new URLSearchParams(window.location.search).get(key)
@@ -104,9 +109,34 @@ function resolvePercent(key: string, fallback: number): number {
   return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : fallback
 }
 
-const condition = ref<ConditionKey>(resolveCondition())
+function resolveInitial(): { code: number; scene: SceneKey; tod: TimeOfDay } {
+  const params = new URLSearchParams(window.location.search)
+  const rawCode = params.get('code')
+  const rawWeather = params.get('weather')
+  const rawTod = params.get('tod')
 
-// 云量 0..100、云高 0..100（50 = 默认位置），与 WeatherDemo 一致；满量程对应 ±320 设计单位平移
+  let code = 399
+  if (rawCode !== null && QWEATHER_BY_CODE[Number(rawCode)]) code = Number(rawCode)
+
+  let scene = qweatherScene(code)
+  if (rawWeather !== null && isSceneKey(rawWeather)) {
+    scene = rawWeather
+    if (rawCode === null) code = qweatherCodeForScene(scene)
+  }
+
+  const hour = new Date().getHours()
+  const tod: TimeOfDay =
+    rawTod !== null && isTimeOfDay(rawTod) ? rawTod : hour >= 6 && hour < 18 ? 'day' : 'night'
+
+  return { code, scene, tod }
+}
+
+const initial = resolveInitial()
+const code = ref<number>(initial.code)
+const condition = ref<SceneKey>(initial.scene)
+const tod = ref<TimeOfDay>(initial.tod)
+
+// 云量 0..100、云高 0..100（50 = 默认位置）；满量程对应 ±320 设计单位平移
 const CLOUD_SHIFT_MAX = 320
 
 const coverPct = ref(resolvePercent('cover', 100))
@@ -115,7 +145,9 @@ const cloudShift = computed(() => ((50 - heightPct.value) / 50) * CLOUD_SHIFT_MA
 
 function syncUrl(): void {
   const url = new URL(window.location.href)
-  url.searchParams.set('weather', condition.value)
+  url.searchParams.delete('weather')
+  url.searchParams.set('code', String(code.value))
+  url.searchParams.set('tod', tod.value)
   if (coverPct.value !== 100) url.searchParams.set('cover', String(coverPct.value))
   else url.searchParams.delete('cover')
   if (heightPct.value !== 50) url.searchParams.set('height', String(heightPct.value))
@@ -123,11 +155,16 @@ function syncUrl(): void {
   history.replaceState(null, '', url)
 }
 
-function selectCondition(k: ConditionKey): void {
-  condition.value = k
+function onCodeChange(): void {
+  condition.value = qweatherScene(code.value)
   // 切换场景时云量/云高回到默认值
   coverPct.value = 100
   heightPct.value = 50
+  syncUrl()
+}
+
+function selectTod(t: TimeOfDay): void {
+  tod.value = t
   syncUrl()
 }
 
@@ -173,7 +210,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 10px 8px;
+  padding: 8px 10px;
   border-radius: 12px;
   background: rgba(16, 24, 34, 0.42);
   backdrop-filter: blur(14px);
@@ -183,6 +220,7 @@ onBeforeUnmount(() => {
 
 .weather-dev-switch {
   display: flex;
+  align-items: center;
   gap: 4px;
 }
 
@@ -193,7 +231,7 @@ onBeforeUnmount(() => {
   font: inherit;
   font-size: 12px;
   line-height: 1;
-  padding: 7px 12px;
+  padding: 6px 10px;
   border-radius: 9px;
   cursor: pointer;
 }
@@ -202,6 +240,13 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.92);
   color: #1c2733;
   font-weight: 600;
+}
+
+.weather-dev-scene {
+  margin-left: 2px;
+  font-size: 11px;
+  opacity: 0.65;
+  white-space: nowrap;
 }
 
 .weather-dev-row {
@@ -215,6 +260,23 @@ onBeforeUnmount(() => {
 .weather-dev-row .lbl {
   opacity: 0.8;
   white-space: nowrap;
+}
+
+.weather-dev-select {
+  max-width: 150px;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.weather-dev-select option {
+  background: #1c2733;
+  color: #fff;
 }
 
 .weather-dev-row input[type='range'] {
