@@ -66,7 +66,7 @@ interface Particle {
 /** 实例池上限：宽屏 + heavyRain 时粒子总数可达 1 万以上 */
 const MAX_INST = 24576
 /** 星星精灵数量上限 */
-const MAX_STARS = 192
+const MAX_STARS = 480
 const STATS_INTERVAL = 0.2
 const STATIC_META: SpriteMeta = { src: '', w: 1, h: 1 }
 
@@ -232,6 +232,7 @@ export class WeatherRenderer {
     rect: WebGLUniformLocation | null
     fade: WebGLUniformLocation | null
     opacity: WebGLUniformLocation | null
+    tint: WebGLUniformLocation | null
     tex: WebGLUniformLocation | null
   }
   private readonly uRect: {
@@ -419,6 +420,7 @@ export class WeatherRenderer {
       rect: loc(this.pBackdrop, 'u_rect'),
       fade: loc(this.pBackdrop, 'u_fade'),
       opacity: loc(this.pBackdrop, 'u_opacity'),
+      tint: loc(this.pBackdrop, 'u_tint'),
       tex: loc(this.pBackdrop, 'u_tex'),
     }
 
@@ -897,16 +899,16 @@ export class WeatherRenderer {
     this.meteorTimer = this.nextMeteorGap()
   }
 
-  /** 生成夜空星星精灵（Star-Frames 8 帧闪烁）：分布在视口上半部分 */
+  /** 生成夜空星星精灵（Star-Frames 8 帧闪烁）：分布在视口上半部分，数量随视口宽度增长 */
   private buildStars(): void {
-    const n = Math.min(MAX_STARS, Math.round(56 * clamp01(this.vwd / DW) + 8))
+    const n = Math.min(MAX_STARS, Math.round(175 * clamp01(this.vwd / DW) + 30))
     this.starCount = n
     for (let i = 0; i < n; i++) {
       const o = i * 4
       this.starBase[o] = Math.random() * this.vwd
-      this.starBase[o + 1] = Math.random() * this.vhd * 0.58
-      this.starBase[o + 2] = 0.6 + Math.pow(Math.random(), 2) * 1.8
-      this.starBase[o + 3] = 0.22 + Math.random() * 0.45
+      this.starBase[o + 1] = Math.random() * this.vhd * 0.92
+      this.starBase[o + 2] = 0.45 + Math.pow(Math.random(), 2) * 1.15
+      this.starBase[o + 3] = 0.28 + Math.random() * 0.52
     }
   }
 
@@ -1183,7 +1185,7 @@ export class WeatherRenderer {
 
     // 2.5) 镜头光斑（加色，跟随太阳位置）
     if (sky.flare && sky.flare > 0 && sunEff) {
-      const wDesign = 1.05 * this.vwd
+      const wDesign = 0.92 * this.vwd
       const hDesign = (wDesign * 192) / 768
       this.drawGlow(tex.flare, sunEff.x, sunEff.y + 0.03, wDesign, hDesign, sky.flare * sunElevK, 0)
     }
@@ -1335,11 +1337,13 @@ export class WeatherRenderer {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
   }
 
-  /** Mica 雷暴云带（按数组顺序叠：先散云再主云带），横向平铺、随云高滑杆整体平移 */
+  /** Mica 云带（按数组顺序叠：先散云/底层云再主云带），横向平铺、随云高滑杆整体平移，按云量缩放 */
   private drawBackdrops(): void {
     const list = this.cond.backdrops
     const tex = this.tex
     if (!list || !list.length || !tex) return
+    const cover = clamp01(this.coverOverride ?? this.cond.vfx.cover)
+    if (cover <= 0.001) return
     const gl = this.gl
     gl.useProgram(this.pBackdrop)
     gl.uniform2f(this.uBackdrop.vp, this.cssW, this.cssH)
@@ -1351,7 +1355,9 @@ export class WeatherRenderer {
       const offset = mod1((this.simT * b.speed + this.cloudDrift) / b.period)
       gl.uniform4f(this.uBackdrop.rect, b.top + this.cloudShift, b.height, b.period, offset)
       gl.uniform2f(this.uBackdrop.fade, b.fade?.top ?? 0.07, b.fade?.bottom ?? 0.32)
-      gl.uniform1f(this.uBackdrop.opacity, b.opacity)
+      gl.uniform1f(this.uBackdrop.opacity, b.opacity * cover)
+      const tint = b.tint ?? [1, 1, 1]
+      gl.uniform3f(this.uBackdrop.tint, tint[0], tint[1], tint[2])
       gl.bindTexture(gl.TEXTURE_2D, tex.backdrops[b.tex])
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }

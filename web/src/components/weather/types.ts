@@ -86,8 +86,19 @@ export interface SpriteMeta {
 /** 平铺纹理键（雨纹用 caml 原版，雨滴/雪点来自 Mica Raindrop-Tile / Snow-Tile） */
 export type TileTextureKey = 'rain' | 'drops' | 'snowtile'
 
-/** Mica 整幅云带贴图键（雷暴散云 / 主云带） */
-export type BackdropKey = 'stormScatteredDay' | 'stormScatteredNight' | 'stormDay' | 'stormNight'
+/** Mica 整幅云带贴图键（雷暴散云 / 主云带 / 卷云 / 积云 / 阴云带 / 毛毛雨云带） */
+export type BackdropKey =
+  | 'stormScatteredDay'
+  | 'stormScatteredNight'
+  | 'stormDay'
+  | 'stormNight'
+  | 'cirrus1'
+  | 'cirrus2'
+  | 'cirrus3'
+  | 'overcastBand'
+  | 'drizzleBand'
+  | 'cumulusStorm'
+  | 'cumulusNeutral'
 
 /** 背景辉光贴图键（Mica Background-Glow） */
 export type GlowTextureKey = 'glowDay' | 'glowNight' | 'glowNightFlurries' | 'glowNightSnow'
@@ -174,6 +185,8 @@ export interface BackdropSpec {
   /** 水平漂移速度（设计单位/秒） */
   speed: number
   opacity: number
+  /** 贴图颜色倍率（默认 [1,1,1]；用于把 Mica 灰白云层调成夜色/风暴色） */
+  tint?: [number, number, number]
   /** 纵向淡入/淡出区间：top 0..1 从透明到不透明，bottom 从该处开始淡出到 1（默认 0.07 / 0.32） */
   fade?: { top?: number; bottom?: number }
 }

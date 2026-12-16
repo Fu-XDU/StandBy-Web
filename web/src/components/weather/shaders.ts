@@ -59,7 +59,7 @@ void main(){
     vec2 md = vec2((v_uv.x - u_moon.x) * u_aspect, y - u_moon.y);
     float dist = length(md);
     float r = max(u_moon.z, 0.004);
-    c += vec3(0.52, 0.64, 0.86) * (exp(-dist * dist / (r * r * 22.0)) * 0.30 + exp(-dist * dist / (r * r * 4.0)) * 0.14) * u_moon.w;
+    c += vec3(0.52, 0.64, 0.86) * (exp(-dist * dist / (r * r * 9.0)) * 0.26 + exp(-dist * dist / (r * r * 2.0)) * 0.12) * u_moon.w;
   }
 
   // 星空：网格哈希撒点 + 轻微闪烁，靠近地平线淡出
@@ -169,6 +169,7 @@ uniform vec3  u_map;       // S, OX, OY
 uniform vec4  u_rect;      // top, height, period, offset(0..1)
 uniform vec2  u_fade;      // topFade, bottomFadeStart
 uniform float u_opacity;
+uniform vec3  u_tint;      // 贴图颜色倍率（夜间/风暴调色）
 uniform sampler2D u_tex;
 out vec4 o;
 void main(){
@@ -180,7 +181,7 @@ void main(){
   vec4 t = texture(u_tex, vec2(u, v));
   // 顶部柔入、下半段渐隐，避免云带下沿出现硬边
   float fade = smoothstep(0.0, max(u_fade.x, 1e-4), v) * (1.0 - smoothstep(u_fade.y, 1.0, v));
-  o = vec4(t.rgb, t.a * u_opacity * fade);
+  o = vec4(t.rgb * u_tint, t.a * u_opacity * fade);
 }`
 
 /**

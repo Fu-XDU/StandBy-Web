@@ -18,6 +18,13 @@ import stormDaySrc from './assets/weather/storm-day.png'
 import stormNightSrc from './assets/weather/storm-night.png'
 import stormScatteredDaySrc from './assets/weather/storm-scattered-day.png'
 import stormScatteredNightSrc from './assets/weather/storm-scattered-night.png'
+import cirrus1Src from './assets/weather/cirrus-1.png'
+import cirrus2Src from './assets/weather/cirrus-2.png'
+import cirrus3Src from './assets/weather/cirrus-3.png'
+import overcastBandSrc from './assets/weather/overcast-band.png'
+import drizzleBandSrc from './assets/weather/drizzle-band.png'
+import cumulusStormSrc from './assets/weather/cumulus-storm.png'
+import cumulusNeutralSrc from './assets/weather/cumulus-neutral.png'
 import glowDaySrc from './assets/weather/glow-day.png'
 import glowNightSrc from './assets/weather/glow-night.png'
 import glowNightFlurriesSrc from './assets/weather/glow-night-flurries.png'
@@ -104,6 +111,14 @@ export const BACKDROPS: Record<BackdropKey, { src: string; w: number; h: number 
   stormScatteredNight: { src: stormScatteredNightSrc, w: 768, h: 256 },
   stormDay: { src: stormDaySrc, w: 1280, h: 334 },
   stormNight: { src: stormNightSrc, w: 1280, h: 334 },
+  // Mica 卷云条（白/透明，1440×360）、阴云带（1152×384）、毛毛雨云带（768×480）、积云（1024×512）
+  cirrus1: { src: cirrus1Src, w: 1440, h: 360 },
+  cirrus2: { src: cirrus2Src, w: 1440, h: 360 },
+  cirrus3: { src: cirrus3Src, w: 1440, h: 360 },
+  overcastBand: { src: overcastBandSrc, w: 1152, h: 384 },
+  drizzleBand: { src: drizzleBandSrc, w: 768, h: 480 },
+  cumulusStorm: { src: cumulusStormSrc, w: 1024, h: 512 },
+  cumulusNeutral: { src: cumulusNeutralSrc, w: 1024, h: 512 },
 }
 
 /** Mica 背景辉光（Background-Glow，整屏柔光） */
