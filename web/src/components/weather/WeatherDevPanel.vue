@@ -1,5 +1,30 @@
 <template>
-  <div class="weather-dev-panel">
+  <div class="weather-dev-panel" :class="{ 'is-collapsed': collapsed }">
+    <div class="weather-dev-bar">
+      <button
+        type="button"
+        class="weather-dev-apply"
+        :disabled="!canApply"
+        @pointerdown.stop
+        @click.stop="applyApi"
+      >
+        应用API天气
+      </button>
+      <button
+        type="button"
+        class="weather-dev-fold"
+        :aria-expanded="!collapsed"
+        :aria-label="collapsed ? '展开调试面板' : '收起调试面板'"
+        @pointerdown.stop
+        @click.stop="collapsed = !collapsed"
+      >
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" :class="{ up: !collapsed }">
+          <path d="M2 4.5 L6 8.5 L10 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+    <div v-show="!collapsed" class="weather-dev-body">
+    <span class="weather-dev-status">{{ applyHint }}</span>
     <label class="weather-dev-row">
       <span class="lbl">天气</span>
       <select
@@ -223,13 +248,27 @@
     </label>
     <label class="weather-dev-row">
       <span class="lbl">月相</span>
-      <input v-model.number="preview.moonIndex" type="range" min="0" max="27" step="1" aria-label="月相" @pointerdown.stop />
+      <input
+        :value="preview.moonIndex"
+        type="range"
+        min="0"
+        max="27"
+        step="1"
+        aria-label="月相"
+        @pointerdown.stop
+        @input="onMoonSlider"
+      />
       <span class="val">{{ moonPhaseName(preview.moonPhase) }} {{ preview.moonIllumPct }}%</span>
     </label>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { weatherForecast } from '@/composables/useWeatherForecast'
+import { useWeatherSettings } from '@/composables/useWeatherSettings'
+import { readApiWeather } from './apiWeather'
 import { TIME_OF_DAY_KEYS } from './conditions'
 import { POLLUTANT_OPTIONS, aqiLevelLabel, fmtHour, moonPhaseName, windDirLabel } from './params'
 import { QWEATHER_CONDITIONS } from './qweather'
@@ -245,6 +284,40 @@ const emit = defineEmits<{
 }>()
 
 const preview = useWeatherPreviewState()
+const { selectedCity } = useWeatherSettings()
+const appliedText = ref('')
+const collapsed = ref(false)
+
+watch(weatherForecast, () => {
+  appliedText.value = ''
+})
+
+const canApply = computed(() => {
+  const cache = weatherForecast.value
+  const city = selectedCity.value
+  if (!cache || !city) return false
+  return readApiWeather(cache, city) != null
+})
+
+const applyHint = computed(() => {
+  if (appliedText.value) return appliedText.value
+  if (!selectedCity.value) return '先在设置里选择城市'
+  if (!weatherForecast.value) return '天气数据还没返回'
+  if (!canApply.value) return '预报里没有可用字段'
+  return `${selectedCity.value.name} 的预报已缓存`
+})
+
+function applyApi(): void {
+  const summary = preview.applyApiWeather()
+  appliedText.value = summary ? `已应用 ${summary}` : '预报里没有可用字段'
+}
+
+function onMoonSlider(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  preview.moonIndex = value
+  preview.moonIllum = null
+}
 </script>
 
 <style scoped>
@@ -265,6 +338,23 @@ const preview = useWeatherPreviewState()
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   color: #fff;
+}
+
+.weather-dev-panel.is-collapsed {
+  overflow: hidden;
+  padding: 6px;
+}
+
+.weather-dev-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.weather-dev-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .weather-dev-panel::-webkit-scrollbar {
@@ -389,5 +479,52 @@ const preview = useWeatherPreviewState()
   font-size: 10px;
   opacity: 0.55;
   white-space: nowrap;
+}
+
+.weather-dev-apply {
+  flex: 1;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1c2733;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.weather-dev-fold {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.weather-dev-fold svg.up {
+  transform: rotate(180deg);
+}
+
+.weather-dev-apply:disabled {
+  cursor: not-allowed;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.5);
+  font-weight: 500;
+}
+
+.weather-dev-status {
+  font-size: 10px;
+  line-height: 1.35;
+  opacity: 0.7;
+  white-space: normal;
+  max-width: 220px;
 }
 </style>

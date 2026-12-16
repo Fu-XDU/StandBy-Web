@@ -1,6 +1,9 @@
 import { computed, inject, provide, reactive, ref, watch, type InjectionKey } from 'vue'
+import { weatherForecast } from '@/composables/useWeatherForecast'
+import { useWeatherSettings } from '@/composables/useWeatherSettings'
+import { readApiWeather } from './apiWeather'
 import { SCENES, isSceneKey, isTimeOfDay } from './conditions'
-import { DEFAULT_WEATHER_PARAMS, POLLUTANT_OPTIONS, moonIlluminationOf, weatherTodFor } from './params'
+import { DEFAULT_WEATHER_PARAMS, POLLUTANT_OPTIONS, moonIlluminationOf, moonPhaseIndex, weatherTodFor } from './params'
 import { QWEATHER_BY_CODE, qweatherCodeForScene, qweatherScene } from './qweather'
 import type { SceneKey, TimeOfDay } from './types'
 import { buildWeatherView, type WeatherView } from './view'
@@ -32,9 +35,13 @@ export interface WeatherPreview {
   rainbowPossible: boolean
   moonPhase: number
   moonIllumPct: number
+  /** 接口给出的月亮照明度百分比。为 null 时按月相推算 */
+  moonIllum: number | null
   view: WeatherView
   selectCode: () => void
   selectTod: (tod: TimeOfDay) => void
+  /** 把已缓存的和风预报写进预览。没有可用字段时返回 null */
+  applyApiWeather: () => string | null
 }
 
 const previewKey: InjectionKey<WeatherPreview> = Symbol('weather-preview')
@@ -47,6 +54,14 @@ function readNumber(key: string, fallback: number, min: number, max: number): nu
 
 function readPercent(key: string, fallback: number): number {
   return Math.round(readNumber(key, fallback, 0, 100))
+}
+
+function readOptionalNumber(key: string, min: number, max: number): number | null {
+  const raw = new URLSearchParams(window.location.search).get(key)
+  if (raw == null || raw.trim() === '') return null
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return null
+  return Math.min(max, Math.max(min, n))
 }
 
 function readInitial(): { code: number; scene: SceneKey; tod: TimeOfDay } {
@@ -80,7 +95,7 @@ function putNum(url: URL, key: string, value: number, def: number, digits: numbe
 
 /**
  * 用 URL 和开发面板模拟一份天气视图，并提供给同页的面板。
- * 接入和风后，时钟页改读接口结果；这个预览只在开发时覆盖视图。
+ * 「应用API天气」把已缓存的和风预报写进这些字段，画面随之更新。
  */
 export function useWeatherPreview(): WeatherPreview {
   const initial = readInitial()
@@ -115,7 +130,10 @@ export function useWeatherPreview(): WeatherPreview {
   const moonsetH = ref(readNumber('moonset', DEFAULT_WEATHER_PARAMS.moonset, 0, 24))
   const moonIndex = ref(Math.round(readNumber('moon', DEFAULT_WEATHER_PARAMS.moonPhase, 0, 1) * 28) % 28)
   const moonPhase = computed(() => moonIndex.value / 28)
-  const moonIllumPct = computed(() => Math.round(moonIlluminationOf(moonPhase.value) * 100))
+  const moonIllum = ref<number | null>(readOptionalNumber('illum', 0, 100))
+  const moonIllumPct = computed(() =>
+    moonIllum.value != null ? Math.round(moonIllum.value) : Math.round(moonIlluminationOf(moonPhase.value) * 100),
+  )
   const rainbowOn = ref(readNumber('rainbow', 0, 0, 1) >= 1)
   const rainbowPossible = computed(() => (SCENES[scene.value][tod.value].sky.rainbow ?? 0) > 0)
   const precipPct = computed(() => QWEATHER_BY_CODE[code.value]?.precipPct ?? null)
@@ -146,7 +164,7 @@ export function useWeatherPreview(): WeatherPreview {
         moonrise: moonriseH.value,
         moonset: moonsetH.value,
         moonPhase: moonPhase.value,
-        moonIllumination: null,
+        moonIllumination: moonIllum.value,
         rainbow: rainbowOn.value,
       },
     }),
@@ -176,6 +194,8 @@ export function useWeatherPreview(): WeatherPreview {
     putNum(url, 'moonrise', moonriseH.value, DEFAULT_WEATHER_PARAMS.moonrise, 2)
     putNum(url, 'moonset', moonsetH.value, DEFAULT_WEATHER_PARAMS.moonset, 2)
     putNum(url, 'moon', moonPhase.value, DEFAULT_WEATHER_PARAMS.moonPhase, 4)
+    if (moonIllum.value == null) url.searchParams.delete('illum')
+    else putNum(url, 'illum', moonIllum.value, -1, 0)
     if (rainbowOn.value) url.searchParams.set('rainbow', '1')
     else url.searchParams.delete('rainbow')
     history.replaceState(null, '', url)
@@ -196,6 +216,44 @@ export function useWeatherPreview(): WeatherPreview {
     } else {
       timeH.value = 0
     }
+  }
+
+  const { selectedCity } = useWeatherSettings()
+
+  function applyApiWeather(): string | null {
+    const city = selectedCity.value
+    const cache = weatherForecast.value
+    if (!city || !cache) return null
+    const patch = readApiWeather(cache, city, new Date())
+    if (!patch) return null
+
+    timeH.value = patch.timeH
+    if (patch.sunriseH != null) sunriseH.value = patch.sunriseH
+    if (patch.sunsetH != null) sunsetH.value = patch.sunsetH
+    if (patch.moonriseH != null) moonriseH.value = patch.moonriseH
+    if (patch.moonsetH != null) moonsetH.value = patch.moonsetH
+    tod.value = weatherTodFor(timeH.value, sunriseH.value, sunsetH.value)
+    if (patch.code != null) {
+      code.value = patch.code
+      scene.value = qweatherScene(patch.code)
+      coverPct.value = patch.cloudPct != null ? patch.cloudPct : defaultCoverPct.value
+      heightPct.value = 50
+    } else if (patch.cloudPct != null) {
+      coverPct.value = patch.cloudPct
+    }
+    if (patch.windSpeed != null) windSpeed.value = patch.windSpeed
+    if (patch.wind360 != null) wind360.value = patch.wind360
+    if (patch.temp != null) temp.value = patch.temp
+    if (patch.humidity != null) humidity.value = patch.humidity
+    if (patch.pop != null) pop.value = patch.pop
+    if (patch.precip != null) precip.value = patch.precip
+    if (patch.aqi != null) aqi.value = patch.aqi
+    if (patch.pollutant != null) pollutant.value = patch.pollutant
+    if (patch.moonPhase != null) {
+      moonIndex.value = moonPhaseIndex(patch.moonPhase)
+      moonIllum.value = patch.moonIllumination ?? null
+    }
+    return patch.summary
   }
 
   watch([timeH, sunriseH, sunsetH], () => {
@@ -223,6 +281,7 @@ export function useWeatherPreview(): WeatherPreview {
       moonriseH,
       moonsetH,
       moonIndex,
+      moonIllum,
       rainbowOn,
     ],
     () => syncUrl(),
@@ -254,9 +313,11 @@ export function useWeatherPreview(): WeatherPreview {
     rainbowPossible,
     moonPhase,
     moonIllumPct,
+    moonIllum,
     view,
     selectCode,
     selectTod,
+    applyApiWeather,
   }) as WeatherPreview
 
   provide(previewKey, api)
