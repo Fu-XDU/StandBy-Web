@@ -5,11 +5,12 @@
       :tod="tod"
       :cover="coverPct / 100"
       :cloud-shift="cloudShift"
+      :params="weatherParams"
       :active="active"
       contained
     />
 
-    <!-- 开发用：和风天气码 / 昼夜 / 云层参数（仅 DEV 显示） -->
+    <!-- 开发用：和风天气码 / 昼夜 / 云层 / API 参数手动模拟（仅 DEV 显示） -->
     <div v-if="isDev" class="weather-dev-panel">
       <label class="weather-dev-row">
         <span class="lbl">天气</span>
@@ -36,20 +37,13 @@
         >
           {{ t === 'day' ? '白天' : '夜晚' }}
         </button>
-        <span class="weather-dev-scene">{{ condition }}</span>
+        <span class="weather-dev-scene">{{ condition }} · {{ fmtHour(timeH) }}</span>
       </div>
+
+      <div class="weather-dev-sec">云与降水（cloud / pop / precip）</div>
       <label class="weather-dev-row">
         <span class="lbl">云量</span>
-        <input
-          v-model.number="coverPct"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          aria-label="云量"
-          @pointerdown.stop
-          @change="syncUrl"
-        />
+        <input v-model.number="coverPct" type="range" min="0" max="100" step="1" aria-label="云量" @pointerdown.stop />
         <span class="val">{{ coverPct }}%</span>
       </label>
       <label class="weather-dev-row">
@@ -62,9 +56,157 @@
           step="1"
           aria-label="云层高度"
           @pointerdown.stop
-          @change="syncUrl"
         />
         <span class="val">{{ heightPct }}%</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">降水概率</span>
+        <input v-model.number="pop" type="range" min="0" max="100" step="1" aria-label="降水概率" @pointerdown.stop />
+        <span class="val">{{ pop }}%</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">降水量</span>
+        <input
+          v-model.number="precip"
+          type="range"
+          min="0"
+          max="20"
+          step="0.5"
+          aria-label="降水量"
+          @pointerdown.stop
+        />
+        <span class="val">{{ precip.toFixed(1) }}mm</span>
+      </label>
+
+      <div class="weather-dev-sec">风（windSpeed / wind360）</div>
+      <label class="weather-dev-row">
+        <span class="lbl">风速</span>
+        <input
+          v-model.number="windSpeed"
+          type="range"
+          min="0"
+          max="60"
+          step="1"
+          aria-label="风速"
+          @pointerdown.stop
+        />
+        <span class="val">{{ windSpeed }}km/h</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">风向</span>
+        <input
+          v-model.number="wind360"
+          type="range"
+          min="0"
+          max="360"
+          step="5"
+          aria-label="风向"
+          @pointerdown.stop
+        />
+        <span class="val">{{ windDirLabel(wind360) }} {{ wind360 }}°</span>
+      </label>
+
+      <div class="weather-dev-sec">气温与空气（temp / humidity / aqi）</div>
+      <label class="weather-dev-row">
+        <span class="lbl">气温</span>
+        <input v-model.number="temp" type="range" min="-30" max="50" step="1" aria-label="气温" @pointerdown.stop />
+        <span class="val">{{ temp }}℃</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">湿度</span>
+        <input
+          v-model.number="humidity"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          aria-label="相对湿度"
+          @pointerdown.stop
+        />
+        <span class="val">{{ humidity }}%</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">AQI</span>
+        <input v-model.number="aqi" type="range" min="0" max="500" step="1" aria-label="空气质量指数" @pointerdown.stop />
+        <span class="val">{{ aqiLevelLabel(aqi) }} {{ aqi }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">首要污染物</span>
+        <select v-model="pollutant" class="weather-dev-select" aria-label="首要污染物" @pointerdown.stop>
+          <option v-for="p in POLLUTANT_OPTIONS" :key="p.code" :value="p.code">{{ p.label }}</option>
+        </select>
+      </label>
+
+      <div class="weather-dev-sec">天文（time / sunrise / sunset / moon）</div>
+      <label class="weather-dev-row">
+        <span class="lbl">时间</span>
+        <input
+          v-model.number="timeH"
+          type="range"
+          min="0"
+          max="24"
+          step="0.25"
+          aria-label="当前时间"
+          @pointerdown.stop
+        />
+        <span class="val">{{ fmtHour(timeH) }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">日出</span>
+        <input
+          v-model.number="sunriseH"
+          type="range"
+          min="0"
+          max="12"
+          step="0.25"
+          aria-label="日出时间"
+          @pointerdown.stop
+        />
+        <span class="val">{{ fmtHour(sunriseH) }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">日落</span>
+        <input
+          v-model.number="sunsetH"
+          type="range"
+          min="12"
+          max="24"
+          step="0.25"
+          aria-label="日落时间"
+          @pointerdown.stop
+        />
+        <span class="val">{{ fmtHour(sunsetH) }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">月升</span>
+        <input
+          v-model.number="moonriseH"
+          type="range"
+          min="0"
+          max="24"
+          step="0.25"
+          aria-label="月升时间"
+          @pointerdown.stop
+        />
+        <span class="val">{{ fmtHour(moonriseH) }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">月落</span>
+        <input
+          v-model.number="moonsetH"
+          type="range"
+          min="0"
+          max="24"
+          step="0.25"
+          aria-label="月落时间"
+          @pointerdown.stop
+        />
+        <span class="val">{{ fmtHour(moonsetH) }}</span>
+      </label>
+      <label class="weather-dev-row">
+        <span class="lbl">月相</span>
+        <input v-model.number="moonIndex" type="range" min="0" max="27" step="1" aria-label="月相" @pointerdown.stop />
+        <span class="val">{{ moonPhaseName(moonPhase) }} {{ moonIllumPct }}%</span>
       </label>
     </div>
   </div>
@@ -87,11 +229,21 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
 import { TIME_OF_DAY_KEYS, isSceneKey, isTimeOfDay } from './conditions'
+import {
+  DEFAULT_WEATHER_PARAMS,
+  POLLUTANT_OPTIONS,
+  aqiLevelLabel,
+  fmtHour,
+  moonIlluminationOf,
+  moonPhaseName,
+  weatherTodFor,
+  windDirLabel,
+} from './params'
 import { QWEATHER_BY_CODE, QWEATHER_CONDITIONS, qweatherCodeForScene, qweatherScene } from './qweather'
-import type { SceneKey, TimeOfDay } from './types'
+import type { SceneKey, TimeOfDay, WeatherParams } from './types'
 
 defineProps<{
   digits: string[]
@@ -103,10 +255,14 @@ defineProps<{
 
 const isDev = import.meta.env.DEV
 
-function resolvePercent(key: string, fallback: number): number {
+function resolveNumber(key: string, fallback: number, min: number, max: number): number {
   const raw = new URLSearchParams(window.location.search).get(key)
   const n = raw === null ? NaN : Number(raw)
-  return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : fallback
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+
+function resolvePercent(key: string, fallback: number): number {
+  return Math.round(resolveNumber(key, fallback, 0, 100))
 }
 
 function resolveInitial(): { code: number; scene: SceneKey; tod: TimeOfDay } {
@@ -143,6 +299,59 @@ const coverPct = ref(resolvePercent('cover', 100))
 const heightPct = ref(resolvePercent('height', 50))
 const cloudShift = computed(() => ((50 - heightPct.value) / 50) * CLOUD_SHIFT_MAX)
 
+// ── 和风 API 字段手动模拟（默认值保持既有画面不变） ──
+const windSpeed = ref(resolveNumber('wind', DEFAULT_WEATHER_PARAMS.windSpeed, 0, 60))
+const wind360 = ref(resolveNumber('winddir', DEFAULT_WEATHER_PARAMS.wind360, 0, 360))
+const temp = ref(resolveNumber('temp', DEFAULT_WEATHER_PARAMS.temp, -30, 50))
+const humidity = ref(resolveNumber('hum', DEFAULT_WEATHER_PARAMS.humidity, 0, 100))
+const pop = ref(resolveNumber('pop', DEFAULT_WEATHER_PARAMS.pop, 0, 100))
+const precip = ref(resolveNumber('precip', DEFAULT_WEATHER_PARAMS.precip, 0, 20))
+const aqi = ref(resolveNumber('aqi', DEFAULT_WEATHER_PARAMS.aqi ?? 30, 0, 500))
+const pollutant = ref<string>(
+  POLLUTANT_OPTIONS.some((p) => p.code === new URLSearchParams(window.location.search).get('poll'))
+    ? (new URLSearchParams(window.location.search).get('poll') as string)
+    : (DEFAULT_WEATHER_PARAMS.pollutant ?? 'pm2p5'),
+)
+const timeH = ref(resolveNumber('time', initial.tod === 'day' ? 12 : 0, 0, 24))
+const sunriseH = ref(resolveNumber('sunrise', DEFAULT_WEATHER_PARAMS.sunrise, 0, 12))
+const sunsetH = ref(resolveNumber('sunset', DEFAULT_WEATHER_PARAMS.sunset, 12, 24))
+const moonriseH = ref(resolveNumber('moonrise', DEFAULT_WEATHER_PARAMS.moonrise, 0, 24))
+const moonsetH = ref(resolveNumber('moonset', DEFAULT_WEATHER_PARAMS.moonset, 0, 24))
+// 月相：内部用 0..27 的 28 档索引（0=新月，14=满月），对 API 输出 0..1 的 moonPhase.value
+const moonIndex = ref(Math.round(resolveNumber('moon', DEFAULT_WEATHER_PARAMS.moonPhase, 0, 1) * 28) % 28)
+const moonPhase = computed(() => moonIndex.value / 28)
+const moonIllumPct = computed(() => Math.round(moonIlluminationOf(moonPhase.value) * 100))
+
+// URL 显式给了时间但没给 tod：由时间 + 日出日落推昼夜
+if (new URLSearchParams(window.location.search).has('time') && !new URLSearchParams(window.location.search).has('tod')) {
+  tod.value = weatherTodFor(timeH.value, sunriseH.value, sunsetH.value)
+}
+
+const weatherParams = computed<WeatherParams>(() => ({
+  windSpeed: windSpeed.value,
+  wind360: wind360.value,
+  temp: temp.value,
+  humidity: humidity.value,
+  pop: pop.value,
+  precip: precip.value,
+  aqi: aqi.value,
+  pollutant: pollutant.value,
+  time: timeH.value,
+  sunrise: sunriseH.value,
+  sunset: sunsetH.value,
+  moonrise: moonriseH.value,
+  moonset: moonsetH.value,
+  moonPhase: moonPhase.value,
+  moonIllumination: null,
+}))
+
+function putNum(url: URL, key: string, value: number, def: number, digits: number): void {
+  const f = 10 ** digits
+  const rounded = Math.round(value * f) / f
+  if (Math.abs(rounded - def) > 1e-9) url.searchParams.set(key, String(rounded))
+  else url.searchParams.delete(key)
+}
+
 function syncUrl(): void {
   const url = new URL(window.location.href)
   url.searchParams.delete('weather')
@@ -152,6 +361,21 @@ function syncUrl(): void {
   else url.searchParams.delete('cover')
   if (heightPct.value !== 50) url.searchParams.set('height', String(heightPct.value))
   else url.searchParams.delete('height')
+  putNum(url, 'wind', windSpeed.value, DEFAULT_WEATHER_PARAMS.windSpeed, 1)
+  putNum(url, 'winddir', wind360.value, DEFAULT_WEATHER_PARAMS.wind360, 0)
+  putNum(url, 'temp', temp.value, DEFAULT_WEATHER_PARAMS.temp, 1)
+  putNum(url, 'hum', humidity.value, DEFAULT_WEATHER_PARAMS.humidity, 0)
+  putNum(url, 'pop', pop.value, DEFAULT_WEATHER_PARAMS.pop, 0)
+  putNum(url, 'precip', precip.value, DEFAULT_WEATHER_PARAMS.precip, 2)
+  putNum(url, 'aqi', aqi.value, DEFAULT_WEATHER_PARAMS.aqi ?? 30, 0)
+  if (pollutant.value !== DEFAULT_WEATHER_PARAMS.pollutant) url.searchParams.set('poll', pollutant.value)
+  else url.searchParams.delete('poll')
+  putNum(url, 'time', timeH.value, tod.value === 'day' ? 12 : 0, 2)
+  putNum(url, 'sunrise', sunriseH.value, DEFAULT_WEATHER_PARAMS.sunrise, 2)
+  putNum(url, 'sunset', sunsetH.value, DEFAULT_WEATHER_PARAMS.sunset, 2)
+  putNum(url, 'moonrise', moonriseH.value, DEFAULT_WEATHER_PARAMS.moonrise, 2)
+  putNum(url, 'moonset', moonsetH.value, DEFAULT_WEATHER_PARAMS.moonset, 2)
+  putNum(url, 'moon', moonPhase.value, DEFAULT_WEATHER_PARAMS.moonPhase, 4)
   history.replaceState(null, '', url)
 }
 
@@ -163,9 +387,45 @@ function onCodeChange(): void {
   syncUrl()
 }
 
+// 时间/日出/日落变化时自动推导白天/夜晚
+watch([timeH, sunriseH, sunsetH], () => {
+  const t = weatherTodFor(timeH.value, sunriseH.value, sunsetH.value)
+  if (tod.value !== t) tod.value = t
+})
+
+watch(
+  [
+    code,
+    tod,
+    coverPct,
+    heightPct,
+    windSpeed,
+    wind360,
+    temp,
+    humidity,
+    pop,
+    precip,
+    aqi,
+    pollutant,
+    timeH,
+    sunriseH,
+    sunsetH,
+    moonriseH,
+    moonsetH,
+    moonIndex,
+  ],
+  () => syncUrl(),
+)
+
 function selectTod(t: TimeOfDay): void {
   tod.value = t
-  syncUrl()
+  // 跳到该时段的中段：白天正午、夜晚午夜（默认日出 6 / 日落 18 时保持原画面）
+  if (t === 'day') {
+    const mid = (sunriseH.value + sunsetH.value) / 2
+    timeH.value = Math.min(24, Math.max(0, Math.round(mid * 4) / 4))
+  } else {
+    timeH.value = 0
+  }
 }
 
 // 只有样式单元格滑动到视口内时才运行 WebGL，其它时钟样式激活时自动暂停
@@ -210,12 +470,32 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: calc(100% - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px 10px;
   border-radius: 12px;
   background: rgba(16, 24, 34, 0.42);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   color: #fff;
+}
+
+.weather-dev-panel::-webkit-scrollbar {
+  width: 4px;
+}
+
+.weather-dev-panel::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.weather-dev-sec {
+  margin-top: 3px;
+  font-size: 10px;
+  letter-spacing: 0.3px;
+  opacity: 0.55;
+  white-space: nowrap;
 }
 
 .weather-dev-switch {
@@ -258,6 +538,7 @@ onBeforeUnmount(() => {
 }
 
 .weather-dev-row .lbl {
+  min-width: 44px;
   opacity: 0.8;
   white-space: nowrap;
 }
@@ -280,16 +561,17 @@ onBeforeUnmount(() => {
 }
 
 .weather-dev-row input[type='range'] {
-  width: 110px;
+  width: 104px;
   margin: 0;
   accent-color: #fff;
   cursor: pointer;
 }
 
 .weather-dev-row .val {
-  width: 34px;
+  min-width: 42px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   opacity: 0.9;
+  white-space: nowrap;
 }
 </style>

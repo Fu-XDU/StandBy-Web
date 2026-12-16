@@ -1,3 +1,44 @@
+/**
+ * 运行时气象参数（对应和风 API 字段，网页端可手动模拟）：
+ * - 逐小时预报：windSpeed / wind360 / temp / humidity / pop / precip
+ * - 实时空气质量：aqi / pollutant
+ * - 日出日落：sunrise / sunset；时间 time（用于推昼夜与太阳位置）
+ * - 月升月落和月相：moonrise / moonset / moonPhase / moonIllumination
+ * 云量、天气场景、云高沿用已有独立参数（cover / code / cloudShift）。
+ */
+export interface WeatherParams {
+  /** 风速 km/h（hourly.windSpeed） */
+  windSpeed: number
+  /** 风向角度 0..360°（hourly.wind360，气象风向=风的来向，0=北、90=东） */
+  wind360: number
+  /** 气温 ℃（hourly.temp） */
+  temp: number
+  /** 相对湿度 %（hourly.humidity） */
+  humidity: number
+  /** 降水概率 %（hourly.pop） */
+  pop: number
+  /** 降水量 mm（hourly.precip） */
+  precip: number
+  /** 实时空气质量 AQI 数值（indexes[].aqi）；null = 无数据不生效 */
+  aqi: number | null
+  /** 首要污染物代码（primaryPollutant.code：pm2p5 / pm10 / o3 / no2 / so2 / co） */
+  pollutant: string | null
+  /** 当前时刻（小时 0..24，可带小数） */
+  time: number
+  /** 日出时刻（小时 0..24） */
+  sunrise: number
+  /** 日落时刻（小时 0..24） */
+  sunset: number
+  /** 月升时刻（小时 0..24） */
+  moonrise: number
+  /** 月落时刻（小时 0..24；小于 moonrise 表示次日） */
+  moonset: number
+  /** 月相数值 0..1（moonPhase[].value：0=新月，0.5=满月） */
+  moonPhase: number
+  /** 月亮照明度 %（moonPhase[].illumination）；null 时由 moonPhase 推算 */
+  moonIllumination: number | null
+}
+
 /** 支持的天气场景（对应 Apple caml 场景族，白天/夜晚各一套参数） */
 export type SceneKey =
   | 'clear'

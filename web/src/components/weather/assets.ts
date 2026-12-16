@@ -9,7 +9,6 @@ import hailSrc from './assets/weather/hail.png'
 import debrisSrc from './assets/weather/debris.png'
 import starSrc from './assets/weather/star.png'
 import sunRaysSrc from './assets/weather/sun-rays.png'
-import moonSrc from './assets/weather/moon.png'
 import meteorSrc from './assets/weather/meteor.png'
 import lensFlareSrc from './assets/weather/lens-flare.png'
 import boltSrc from './assets/weather/bolt.png'
@@ -53,13 +52,23 @@ import type {
 export {
   tileSrc,
   sunRaysSrc,
-  moonSrc,
   meteorSrc,
   lensFlareSrc,
   boltSrc,
   scatteredFlashSrc,
   rainbowSrc,
 }
+
+const moonPhaseModules = import.meta.glob('./assets/weather/moon-phase-*.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>
+
+/** 月相贴图 28 张（Mica moonPhase0..27：0=新月，14=满月），按索引排序 */
+export const MOON_PHASES: string[] = Object.keys(moonPhaseModules)
+  .sort()
+  .map((k) => moonPhaseModules[k]!)
 
 /**
  * 粒子贴图：自然尺寸（设计单位）。HEIC 已转 PNG，浏览器只有 Safari 能直接解 HEIC。

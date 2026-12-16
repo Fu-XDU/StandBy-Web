@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { WeatherRenderer } from './WeatherRenderer'
-import type { FrameStats, SceneKey, TimeOfDay } from './types'
+import type { FrameStats, SceneKey, TimeOfDay, WeatherParams } from './types'
 
 const props = withDefaults(defineProps<{
   condition: SceneKey
@@ -11,6 +11,8 @@ const props = withDefaults(defineProps<{
   cover: number
   /** 云层纵向偏移（设计单位，负值向上） */
   cloudShift: number
+  /** 运行时气象参数（和风 API 字段手动模拟：风/气温/湿度/降水/AQI/日出日落/月相） */
+  params?: WeatherParams
   /** 是否运行渲染循环（不可见时可传 false 省电） */
   active?: boolean
   /** 是否相对父容器定位（嵌入时钟单元格时用 absolute，而不是全屏 fixed） */
@@ -70,6 +72,7 @@ onMounted(async () => {
     renderer.setCondition(props.condition, props.tod)
     renderer.setCloudCover(props.cover)
     renderer.setCloudShift(props.cloudShift)
+    if (props.params) renderer.setParams(props.params)
     ready = true
     syncRun()
   } catch (e) {
@@ -100,6 +103,14 @@ watch(
   (v) => {
     renderer?.setCloudShift(v)
   },
+)
+
+watch(
+  () => props.params,
+  (p) => {
+    if (p) renderer?.setParams(p)
+  },
+  { deep: true },
 )
 
 watch(
