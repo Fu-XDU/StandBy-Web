@@ -103,6 +103,7 @@ function putNum(url: URL, key: string, value: number, def: number, digits: numbe
 /**
  * 用 URL 和开发面板模拟一份天气视图，并提供给同页的面板。
  * 「应用API天气」把已缓存的和风预报写进这些字段，画面随之更新。
+ * 预报缓存一有可用结果，就自动走这一次，不用再按开发面板上的按钮。
  */
 export function useWeatherPreview(): WeatherPreview {
   const initial = readInitial()
@@ -304,6 +305,10 @@ export function useWeatherPreview(): WeatherPreview {
     followClock()
     return patch.summary
   }
+
+  watch(weatherForecast, () => {
+    applyApiWeather()
+  }, { immediate: true })
 
   watch([timeH, sunriseH, sunsetH], () => {
     const next = weatherTodFor(timeH.value, sunriseH.value, sunsetH.value)

@@ -241,7 +241,6 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 .weather-condition :deep(.weather-mark) {
   width: 2.54cqw;
   height: 6.6cqh;
-  filter: brightness(0) invert(1);
 }
 
 .weather-range {
