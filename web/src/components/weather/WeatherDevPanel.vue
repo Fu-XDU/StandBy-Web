@@ -191,6 +191,7 @@
         step="0.25"
         aria-label="当前时间"
         @pointerdown.stop
+        @input="preview.holdClock()"
       />
       <span class="val">{{ fmtHour(preview.timeH) }}</span>
     </label>

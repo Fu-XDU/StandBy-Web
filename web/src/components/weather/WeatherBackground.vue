@@ -84,7 +84,8 @@ function onWindowResize(): void {
 
 watch(
   () => [props.view.scene, props.view.tod] as const,
-  ([scene, tod]) => {
+  ([scene, tod], prev) => {
+    if (prev && prev[0] === scene && prev[1] === tod) return
     renderer?.setCondition(scene, tod)
   },
 )

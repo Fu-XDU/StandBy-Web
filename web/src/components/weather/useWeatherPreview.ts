@@ -1,4 +1,4 @@
-import { computed, inject, provide, reactive, ref, watch, type InjectionKey } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, provide, reactive, ref, watch, type InjectionKey } from 'vue'
 import { weatherForecast } from '@/composables/useWeatherForecast'
 import { useWeatherSettings } from '@/composables/useWeatherSettings'
 import { readApiWeather } from './apiWeather'
@@ -42,6 +42,13 @@ export interface WeatherPreview {
   selectTod: (tod: TimeOfDay) => void
   /** 把已缓存的和风预报写进预览。没有可用字段时返回 null */
   applyApiWeather: () => string | null
+  /**
+   * 为 true 时天气时钟显示系统时间。
+   * 拖动时间滑块后变为 false，时钟改显示滑块时间。
+   */
+  clockLive: boolean
+  /** 用户手动改时间：停止跟随系统时钟 */
+  holdClock: () => void
 }
 
 const previewKey: InjectionKey<WeatherPreview> = Symbol('weather-preview')
@@ -188,7 +195,8 @@ export function useWeatherPreview(): WeatherPreview {
     putNum(url, 'aqi', aqi.value, DEFAULT_WEATHER_PARAMS.aqi ?? 30, 0)
     if (pollutant.value !== DEFAULT_WEATHER_PARAMS.pollutant) url.searchParams.set('poll', pollutant.value)
     else url.searchParams.delete('poll')
-    putNum(url, 'time', timeH.value, tod.value === 'day' ? 12 : 0, 2)
+    if (clockLive.value) url.searchParams.delete('time')
+    else putNum(url, 'time', timeH.value, tod.value === 'day' ? 12 : 0, 2)
     putNum(url, 'sunrise', sunriseH.value, DEFAULT_WEATHER_PARAMS.sunrise, 2)
     putNum(url, 'sunset', sunsetH.value, DEFAULT_WEATHER_PARAMS.sunset, 2)
     putNum(url, 'moonrise', moonriseH.value, DEFAULT_WEATHER_PARAMS.moonrise, 2)
@@ -208,7 +216,47 @@ export function useWeatherPreview(): WeatherPreview {
     syncUrl()
   }
 
+  /** 时钟显示系统时间，并让场景里的时间一起走 */
+  const clockLive = ref(true)
+  let followTimer: number | undefined
+  let ignoreUrl = false
+
+  function nowHours(): number {
+    const now = new Date()
+    return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600
+  }
+
+  function stopFollowTimer(): void {
+    if (followTimer === undefined) return
+    window.clearInterval(followTimer)
+    followTimer = undefined
+  }
+
+  function syncTimeToNow(): void {
+    ignoreUrl = true
+    timeH.value = nowHours()
+    nextTick(() => {
+      ignoreUrl = false
+    })
+  }
+
+  function followClock(): void {
+    clockLive.value = true
+    syncTimeToNow()
+    syncUrl()
+    stopFollowTimer()
+    followTimer = window.setInterval(syncTimeToNow, 1000)
+  }
+
+  function holdClock(): void {
+    const wasLive = clockLive.value
+    clockLive.value = false
+    stopFollowTimer()
+    if (wasLive) syncUrl()
+  }
+
   function selectTod(next: TimeOfDay): void {
+    holdClock()
     tod.value = next
     if (next === 'day') {
       const mid = (sunriseH.value + sunsetH.value) / 2
@@ -253,6 +301,7 @@ export function useWeatherPreview(): WeatherPreview {
       moonIndex.value = moonPhaseIndex(patch.moonPhase)
       moonIllum.value = patch.moonIllumination ?? null
     }
+    followClock()
     return patch.summary
   }
 
@@ -284,8 +333,15 @@ export function useWeatherPreview(): WeatherPreview {
       moonIllum,
       rainbowOn,
     ],
-    () => syncUrl(),
+    () => {
+      if (ignoreUrl) return
+      syncUrl()
+    },
   )
+
+  onBeforeUnmount(() => {
+    stopFollowTimer()
+  })
 
   const api = reactive({
     code,
@@ -318,6 +374,8 @@ export function useWeatherPreview(): WeatherPreview {
     selectCode,
     selectTod,
     applyApiWeather,
+    clockLive,
+    holdClock,
   }) as WeatherPreview
 
   provide(previewKey, api)

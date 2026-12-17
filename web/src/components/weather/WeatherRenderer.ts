@@ -623,6 +623,8 @@ export class WeatherRenderer {
 
   setCondition(k: SceneKey, tod: TimeOfDay): void {
     if (this.destroyed) return
+    // 时间每秒在走，视图会重建。场景和昼夜没变时不能重开模拟，否则云会每秒跳回起点。
+    if (this.curKey === k && this.curTod === tod && this.pools.length > 0) return
     this.resetCondition(k, tod)
   }
 

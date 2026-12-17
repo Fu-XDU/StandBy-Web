@@ -3,7 +3,7 @@
     <WeatherBackground ref="background" :view="preview.view" :active="active" contained />
 
     <div class="weather-info" :style="{ opacity: displayOpacity(brightness) }">
-      <WeatherInfo :view="preview.view" :digits="digits" />
+      <WeatherInfo :view="preview.view" :digits="clockDigits" />
     </div>
 
     <WeatherDevPanel v-if="isDev" :ready="background?.ready === true" @meteor="background?.triggerMeteor()" />
@@ -27,13 +27,13 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import WeatherBackground from './WeatherBackground.vue'
 import WeatherDevPanel from './WeatherDevPanel.vue'
 import WeatherInfo from './WeatherInfo.vue'
 import { useWeatherPreview } from './useWeatherPreview'
 
-defineProps<{
+const props = defineProps<{
   digits: string[]
   displayOpacity: (opacity: number) => number
   colonOpacity: number
@@ -43,6 +43,17 @@ defineProps<{
 
 const isDev = import.meta.env.DEV
 const preview = useWeatherPreview()
+
+const clockDigits = computed(() => (preview.clockLive ? props.digits : digitsFromTimeH(preview.timeH)))
+
+function digitsFromTimeH(timeH: number): string[] {
+  const wrapped = ((timeH % 24) + 24) % 24
+  let minutes = Math.round(wrapped * 60)
+  if (minutes >= 24 * 60) minutes = 0
+  const hour = Math.floor(minutes / 60)
+  const minute = minutes % 60
+  return [...`${String(hour).padStart(2, '0')}${String(minute).padStart(2, '0')}`]
+}
 const background = ref<InstanceType<typeof WeatherBackground> | null>(null)
 
 // 只有样式单元格滑进视口时才跑 WebGL
