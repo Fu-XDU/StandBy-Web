@@ -10,30 +10,73 @@
     </button>
 
     <div class="panel-content" :class="{ visible: contentVisible }">
-      <div class="brightness-row">
-        <svg class="brightness-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="12" cy="12" r="5"/>
-          <line x1="12" y1="1" x2="12" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <line x1="12" y1="21" x2="12" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round"/>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round"/>
-          <line x1="1" y1="12" x2="3" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <line x1="21" y1="12" x2="23" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round"/>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round"/>
-        </svg>
-        <el-slider
-            v-model="brightnessPercent"
-            :min="0"
-            :max="100"
-            :show-tooltip="false"
-            class="brightness-slider"
-            @input="resetAutoClose"
-        />
+      <div class="tool-row" :class="{ 'is-weather': styleId === 'weather' }">
+        <div class="brightness-row">
+          <svg class="brightness-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="1" x2="12" y2="3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="12" y1="21" x2="12" y2="23" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round"/>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round"/>
+            <line x1="1" y1="12" x2="3" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="21" y1="12" x2="23" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round"/>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round"/>
+          </svg>
+          <el-slider
+              v-model="brightnessPercent"
+              :min="0"
+              :max="100"
+              :show-tooltip="false"
+              class="brightness-slider"
+              @input="resetAutoClose"
+          />
+        </div>
+        <button
+            v-if="styleId === 'weather'"
+            class="fullscreen-btn"
+            type="button"
+            :aria-label="isFullscreen ? '退出全屏' : '全屏'"
+            @pointerdown.stop
+            @touchend.stop.prevent="onFullscreenTap"
+            @click.stop.prevent="onFullscreenTap"
+        >
+          <svg v-if="!isFullscreen" width="18" height="18" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/>
+            <polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+          <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 14 10 14 10 20"/>
+            <polyline points="20 10 14 10 14 4"/>
+            <line x1="14" y1="10" x2="21" y2="3"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+      </div>
+
+      <div v-if="styleId === 'weather'" class="corner-panel">
+        <span class="corner-panel-title">更多信息</span>
+        <div class="corner-options">
+          <button
+            v-for="option in cornerOptions"
+            :key="option.id"
+            type="button"
+            class="corner-option"
+            :class="{ on: weatherCorner === option.id }"
+            @pointerdown.stop
+            @click="selectCorner(option.id)"
+          >
+            {{ option.label }}
+          </button>
+        </div>
       </div>
 
       <!-- 数字时钟专属：长按选择股票行情 -->
@@ -72,7 +115,7 @@
         </el-select>
       </div>
 
-      <div class="color-row-wrap">
+      <div v-if="styleId !== 'weather'" class="color-row-wrap">
         <div class="color-row">
           <div
               v-for="(color, index) in colors"
@@ -93,7 +136,6 @@
             @touchend.stop.prevent="onFullscreenTap"
             @click.stop.prevent="onFullscreenTap"
         >
-          <!-- enter fullscreen -->
           <svg v-if="!isFullscreen" width="18" height="18" viewBox="0 0 24 24" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9"/>
@@ -101,7 +143,6 @@
             <line x1="21" y1="3" x2="14" y2="10"/>
             <line x1="3" y1="21" x2="10" y2="14"/>
           </svg>
-          <!-- exit fullscreen -->
           <svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none"
                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 14 10 14 10 20"/>
@@ -120,6 +161,7 @@ import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import {clampOpacity} from '@/config/floatConfig'
 import {useFloatConfig} from '@/composables/useFloatConfig'
+import {weatherCorner, type WeatherCornerMode} from '@/components/weather/useWeatherCorner'
 import {extractStockItems, fetchGlanceMenu, type StockItem} from '@/composables/useGlanceStocks'
 import {
   exitAppFullscreen,
@@ -141,6 +183,18 @@ const emit = defineEmits<{
 }>()
 
 const {selectedColorIndex, brightness, numericalStocks} = useFloatConfig()
+
+const cornerOptions: { id: WeatherCornerMode; label: string }[] = [
+  { id: 'none', label: '无' },
+  { id: 'today', label: '今日详情' },
+  { id: 'hourly', label: '小时预报' },
+  { id: 'daily', label: '每日预报' },
+]
+
+const selectCorner = (id: WeatherCornerMode) => {
+  weatherCorner.value = id
+  emit('close')
+}
 
 const contentVisible = ref(false)
 const isFullscreen = ref(isFullscreenActive())
@@ -327,6 +381,33 @@ const selectColor = (index: number) => {
   transform: translateX(-50%) translateY(0);
 }
 
+.tool-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.tool-row:not(.is-weather) .brightness-row {
+  width: 100%;
+}
+
+.tool-row.is-weather {
+  flex-wrap: nowrap;
+}
+
+.tool-row.is-weather .brightness-row {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.tool-row.is-weather .fullscreen-btn {
+  width: 48px;
+  height: 48px;
+}
+
 .brightness-row {
   display: flex;
   align-items: center;
@@ -347,6 +428,49 @@ const selectColor = (index: number) => {
 
 .brightness-slider {
   flex: 1;
+}
+
+.corner-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  background: rgba(30, 30, 30, 0.80);
+  border-radius: 20px;
+  padding: 10px 12px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-sizing: border-box;
+}
+
+.corner-panel-title {
+  padding: 0 4px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 500;
+}
+
+.corner-options {
+  display: flex;
+  gap: 6px;
+}
+
+.corner-option {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.corner-option.on {
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
 }
 
 .stock-panel-box {
