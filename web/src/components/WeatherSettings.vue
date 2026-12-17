@@ -4,6 +4,14 @@
       <span class="setting-label">天气</span>
     </div>
 
+    <div class="unit-row">
+      <span class="field-label">单位</span>
+      <div class="unit-toggle" role="group" aria-label="单位制">
+        <button type="button" :class="{ on: weatherUnit === 'metric' }" @click="weatherUnit = 'metric'">公制</button>
+        <button type="button" :class="{ on: weatherUnit === 'imperial' }" @click="weatherUnit = 'imperial'">英制</button>
+      </div>
+    </div>
+
     <p class="hint">您的API KEY是安全的，不会离开本地浏览器，相关网络请求会直达天气服务提供商</p>
 
     <form class="credential-form" @submit.prevent="verifyKey">
@@ -151,7 +159,10 @@
 import { computed, h, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { QWeather, QWeatherError, type CityLocation } from '@/lib/qweather'
+import { weatherForecast } from '@/composables/useWeatherForecast'
 import { useWeatherSettings } from '@/composables/useWeatherSettings'
+import { WEATHER_FORECAST_CACHE_KEY } from '@/lib/weatherForecastCache'
+import { weatherUnit } from './weather/useWeatherUnits'
 
 /** 北京的 LocationID，用来试拉一次逐小时预报。 */
 const BEIJING_LOCATION_ID = '101010100'
@@ -232,7 +243,7 @@ async function confirmClear() {
   try {
     await ElMessageBox.confirm(
       h('div', { style: 'line-height: 1.6' }, [
-        h('p', { style: 'margin: 0 0 8px' }, '将清除本地保存的 API Host 和 API KEY。'),
+        h('p', { style: 'margin: 0 0 8px' }, '将清除本地保存的 API Host、API KEY，以及已选城市和天气缓存。'),
         h('p', { style: 'margin: 0' }, '您的API KEY是安全的，清除后将不在本地浏览器有任何保留'),
       ]),
       '清除已存储的API信息',
@@ -246,6 +257,11 @@ async function confirmClear() {
     return
   }
   clearStoredCredential()
+  selectedCity.value = null
+  weatherForecast.value = null
+  localStorage.removeItem(WEATHER_FORECAST_CACHE_KEY)
+  // 城市同步会先把 null 写回 localStorage，下一拍再删掉这个键。
+  void nextTick(() => localStorage.removeItem('weatherSelectedCity'))
   closeCityPicker()
 }
 
@@ -319,6 +335,36 @@ async function searchCities() {
   align-items: center;
   justify-content: space-between;
   padding: 10px 0 4px;
+}
+
+.unit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0 8px;
+}
+
+.unit-toggle {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.unit-toggle button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 13px;
+  line-height: 1;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.unit-toggle button.on {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
 }
 
 .setting-label {

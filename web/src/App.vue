@@ -8,6 +8,7 @@ import SettingsSheet from './components/SettingsSheet.vue'
 import {useGesture} from '@/composables/useGesture'
 import {useClockStyle, CLOCK_TYPES} from '@/composables/useClockStyle'
 import {startWeatherForecast} from '@/composables/useWeatherForecast'
+import {bindOpenSettings} from '@/composables/useSettingsOpener'
 import {isFullscreenActive, requestAppFullscreen} from '@/utils/fullscreen'
 
 const {clockStyle} = useClockStyle()
@@ -199,6 +200,8 @@ const tryFullscreen = () => {
   void requestAppFullscreen().catch(() => {})
 }
 
+const unbindOpenSettings = bindOpenSettings(openSettings)
+
 onMounted(() => {
   if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     applyAntiBurn()
@@ -208,6 +211,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  unbindOpenSettings()
   if (burnInterval !== undefined) clearInterval(burnInterval)
   if (transitionTimer !== undefined) clearTimeout(transitionTimer)
 })

@@ -1,12 +1,20 @@
 <template>
   <div ref="rootEl" class="weather-clock">
-    <WeatherBackground ref="background" :view="preview.view" :active="active" contained />
+    <div class="weather-scene" :style="{ opacity: displayOpacity(brightness) }">
+      <WeatherBackground ref="background" :view="displayView" :active="active" contained />
 
-    <div class="weather-info" :style="{ opacity: displayOpacity(brightness) }">
-      <WeatherInfo :view="preview.view" :digits="clockDigits" />
+      <div class="weather-info">
+        <WeatherInfo :view="displayView" :digits="clockDigits" />
+      </div>
     </div>
 
-    <WeatherDevPanel v-if="isDev" :ready="background?.ready === true" @meteor="background?.triggerMeteor()" />
+    <div v-if="setupHint" class="weather-setup">
+      <p class="weather-setup-card" @mousedown.stop @touchstart.stop>
+        请前往<button type="button" @click="requestOpenSettings">设置</button>{{ setupHint === 'city' ? '选择城市' : '配置天气API' }}，以获取并展示天气信息
+      </p>
+    </div>
+
+    <WeatherDevPanel v-if="showWeatherDevPanel" :ready="background?.ready === true" @meteor="background?.triggerMeteor()" />
   </div>
 </template>
 
@@ -28,10 +36,15 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { requestOpenSettings } from '@/composables/useSettingsOpener'
+import { useWeatherReady } from '@/composables/useWeatherReady'
+import { showWeatherDevPanel } from './devPanel'
 import WeatherBackground from './WeatherBackground.vue'
 import WeatherDevPanel from './WeatherDevPanel.vue'
 import WeatherInfo from './WeatherInfo.vue'
+import { DEFAULT_WEATHER_PARAMS } from './params'
 import { useWeatherPreview } from './useWeatherPreview'
+import { buildWeatherView } from './view'
 
 const props = defineProps<{
   digits: string[]
@@ -41,8 +54,23 @@ const props = defineProps<{
   isNightMode: boolean
 }>()
 
-const isDev = import.meta.env.DEV
 const preview = useWeatherPreview()
+const { weatherReady, setupHint } = useWeatherReady()
+
+const displayView = computed(() => {
+  if (weatherReady.value) return preview.view
+  return buildWeatherView({
+    code: 999,
+    scene: 'cloudy',
+    tod: preview.view.tod,
+    coverPct: 55,
+    heightPct: 50,
+    params: {
+      ...DEFAULT_WEATHER_PARAMS,
+      time: preview.view.tod === 'night' ? 0 : 12,
+    },
+  })
+})
 
 const clockDigits = computed(() => (preview.clockLive ? props.digits : digitsFromTimeH(preview.timeH)))
 
@@ -90,11 +118,49 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.weather-scene {
+  position: absolute;
+  inset: 0;
+}
+
 .weather-info {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
   container-type: size;
+}
+
+.weather-setup {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.weather-setup-card {
+  pointer-events: auto;
+  max-width: 34em;
+  margin: 0 6vw;
+  padding: 22px 28px;
+  border-radius: 18px;
+  background: rgba(16, 24, 34, 0.78);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1.65;
+  text-align: center;
+}
+
+.weather-setup-card button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8ecbff;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 </style>

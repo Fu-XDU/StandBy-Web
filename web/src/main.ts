@@ -3,6 +3,7 @@ import './assets/main.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { initDeviceIdFromUrl } from '@/composables/useRemoteDevice'
+import '@/components/weather/devPanel'
 
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'

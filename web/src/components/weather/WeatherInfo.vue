@@ -25,14 +25,14 @@
             v-for="(digit, index) in tempDigits"
             :key="index"
             class="temp-digit"
-            :class="{ 'is-sign': digit === '-' }"
+            :class="{ 'is-sign': digit === '-', 'is-placeholder': digit === '—' }"
           >{{ digit }}</span>
         </span>
         <i class="deg"></i>
       </p>
 
-      <div v-if="minutely" class="precip">
-        <p v-if="precipSummary" class="precip-summary">{{ precipSummary }}</p>
+      <div v-if="showPrecip && corner.precip" class="precip">
+        <p v-if="corner.precip.summary" class="precip-summary">{{ corner.precip.summary }}</p>
         <div class="precip-bars" aria-hidden="true">
           <span
             v-for="(height, index) in precipBars"
@@ -44,7 +44,39 @@
         <div class="precip-axis" />
         <div class="precip-scale">
           <span>现在</span>
-          <span class="precip-end">60分钟</span>
+          <span class="precip-end">2小时</span>
+        </div>
+      </div>
+
+      <div v-else-if="weatherCorner === 'today'" class="corner corner-today">
+        <div class="corner-cols">
+          <div v-for="column in corner.today" :key="column.label" class="corner-col">
+            <WeatherMark v-if="column.icon === 'current'" class="corner-glyph" :code="view.code" :tod="view.tod" />
+            <img v-else class="corner-icon corner-glyph" :src="symbolUrl(column.icon)" alt="" />
+            <span class="corner-value">{{ column.value }}</span>
+            <span class="corner-label">{{ column.label }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="weatherCorner === 'hourly' && hourlyColumns.length" class="corner corner-hourly">
+        <div class="corner-cols">
+          <div v-for="(column, index) in hourlyColumns" :key="`${column.label}-${index}`" class="corner-col">
+            <span class="corner-time">{{ column.label }}</span>
+            <WeatherMark class="corner-glyph" :code="column.code" :tod="column.tod" />
+            <span class="corner-value">{{ column.temp }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="weatherCorner === 'daily' && dailyColumns.length" class="corner corner-daily">
+        <div class="corner-cols">
+          <div v-for="(column, index) in dailyColumns" :key="`${column.label}-${index}`" class="corner-col">
+            <span class="corner-time">{{ column.label }}</span>
+            <WeatherMark class="corner-glyph" :code="column.code" tod="day" />
+            <span class="corner-value">{{ column.high }}</span>
+            <span class="corner-low">{{ column.low }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -54,8 +86,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { weatherForecast } from '@/composables/useWeatherForecast'
+import { useWeatherReady } from '@/composables/useWeatherReady'
 import { useWeatherSettings } from '@/composables/useWeatherSettings'
 import { cityLocalDate } from '@/lib/weatherForecastCache'
+import { readCorner } from './corner'
+import { formatTemperature } from './units'
+import { weatherUnit } from './useWeatherUnits'
+import { weatherCorner } from './useWeatherCorner'
 import WeatherMark from './WeatherMark.vue'
 import type { WeatherView } from './view'
 
@@ -65,6 +102,7 @@ const props = defineProps<{
 }>()
 
 const { selectedCity } = useWeatherSettings()
+const { weatherReady } = useWeatherReady()
 
 const clockText = computed(() => {
   const digits = props.digits
@@ -77,26 +115,67 @@ const clockText = computed(() => {
 
 const clockChars = computed(() => [...clockText.value])
 
-const tempText = computed(() => String(Math.round(props.view.params.temp)))
+const tempText = computed(() =>
+  weatherReady.value ? String(formatTemperature(props.view.params.temp, weatherUnit.value)) : '—',
+)
 const tempDigits = computed(() => [...tempText.value])
 
 const rangeText = computed(() => {
+  if (!weatherReady.value) return '最高— 最低—'
   const range = todayRange()
   if (!range) return ''
-  return `最高${range.max}° 最低${range.min}°`
+  const unit = weatherUnit.value
+  return `最高${formatTemperature(range.max, unit)}° 最低${formatTemperature(range.min, unit)}°`
 })
 
 const rangeParts = computed(() => splitColons(rangeText.value))
 
-const minutely = computed(() => readMinutely(weatherForecast.value?.minutely?.data))
+const symbolUrls = import.meta.glob('./assets/symbols/*.svg', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>
 
-const precipSummary = computed(() => minutely.value?.summary ?? '')
+const corner = computed(() => {
+  // 分钟数字每分钟变一次，用来让「55分后」跟着走。
+  void props.digits
+  if (!weatherReady.value) return readCorner(null, null, new Date())
+  return readCorner(weatherForecast.value, selectedCity.value, new Date(), weatherUnit.value)
+})
+
+const hourlyColumns = computed(() => {
+  if (weatherReady.value) return corner.value.hourly
+  if (weatherCorner.value !== 'hourly') return []
+  return Array.from({ length: 4 }, () => ({
+    label: '—',
+    code: 999,
+    tod: props.view.tod,
+    temp: '—',
+  }))
+})
+
+const dailyColumns = computed(() => {
+  if (weatherReady.value) return corner.value.daily
+  if (weatherCorner.value !== 'daily') return []
+  return Array.from({ length: 4 }, () => ({
+    label: '—',
+    code: 999,
+    high: '—',
+    low: '—',
+  }))
+})
+
+const showPrecip = computed(() => weatherCorner.value === 'hourly' && corner.value.raining && corner.value.precip != null)
 
 const precipBars = computed(() => {
-  const bars = minutely.value?.bars
-  if (!bars) return []
+  const bars = corner.value.precip?.bars
+  if (!showPrecip.value || !bars) return []
   return bars.map((height) => `${Math.max(0, Math.min(1, height)) * 100}%`)
 })
+
+function symbolUrl(name: string): string {
+  return symbolUrls[`./assets/symbols/${name}.svg`] ?? ''
+}
 
 function splitColons(text: string): string[] {
   return text.split(/(:)/).filter((part) => part.length > 0)
@@ -113,23 +192,7 @@ function todayRange(): { max: number; min: number } | null {
   const max = Number(item?.tempMax)
   const min = Number(item?.tempMin)
   if (!Number.isFinite(max) || !Number.isFinite(min)) return null
-  return { max: Math.round(max), min: Math.round(min) }
-}
-
-function readMinutely(data: unknown): { summary: string; bars: number[] } | null {
-  if (!data || typeof data !== 'object') return null
-  const record = data as { summary?: unknown; minutely?: unknown }
-  if (!Array.isArray(record.minutely) || !record.minutely.length) return null
-  const values = record.minutely.slice(0, 12).map((item) => {
-    const precip = Number((item as { precip?: unknown })?.precip)
-    return Number.isFinite(precip) ? Math.max(0, precip) : 0
-  })
-  while (values.length < 12) values.push(0)
-  const max = Math.max(...values)
-  return {
-    summary: typeof record.summary === 'string' ? record.summary : '',
-    bars: values.map((value) => (max > 0 ? value / max : 0)),
-  }
+  return { max, min }
 }
 
 function dailyItems(data: unknown): Array<Record<string, unknown>> {
@@ -253,8 +316,15 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   margin-right: -0.11em;
 }
 
-.temp-digit.is-sign {
+.temp-digit.is-sign,
+.temp-digit.is-placeholder {
   width: auto;
+}
+
+.temp-digit.is-placeholder {
+  font-size: 0.42em;
+  line-height: 1;
+  margin-top: 0.18em;
 }
 
 .deg {
@@ -324,6 +394,121 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 
 .precip-end {
   margin-right: -0.23cqw;
+  color: rgba(226, 236, 246, 0.78);
+}
+
+.corner {
+  --corner-icon-size: 10cqh;
+  position: absolute;
+  top: 44cqh;
+  left: 48cqw;
+  right: 6.2cqw;
+  bottom: 13cqh;
+  display: flex;
+  align-items: center;
+}
+
+.corner-cols {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.corner-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+/* 今日详情：图标 → 数值 → 说明 */
+.corner-today {
+  --today-shift: 7cqh;
+  --today-icon-gap: 8.3cqh;
+  --today-label-gap: 1.7cqh;
+  transform: translateY(var(--today-shift));
+}
+
+.corner-today .corner-value {
+  margin-top: var(--today-icon-gap);
+}
+
+.corner-today .corner-label {
+  margin-top: var(--today-label-gap);
+}
+
+/* 小时预报：时刻 → 图标 → 温度 */
+.corner-hourly {
+  --hourly-shift: 5cqh;
+  --hourly-above-gap: 6.3cqh;
+  --hourly-below-gap: 6.3cqh;
+  transform: translateY(var(--hourly-shift));
+}
+
+.corner-hourly .corner-glyph {
+  margin-top: var(--hourly-above-gap);
+}
+
+.corner-hourly .corner-value {
+  margin-top: var(--hourly-below-gap);
+}
+
+/* 每日预报：星期 → 图标 → 最高 → 最低 */
+.corner-daily {
+  --daily-shift: 4cqh;
+  --daily-above-gap: 6.3cqh;
+  --daily-below-gap: 6.3cqh;
+  --daily-low-gap: 1.7cqh;
+  transform: translateY(var(--daily-shift));
+}
+
+.corner-daily .corner-glyph {
+  margin-top: var(--daily-above-gap);
+}
+
+.corner-daily .corner-value {
+  margin-top: var(--daily-below-gap);
+}
+
+.corner-daily .corner-low {
+  margin-top: var(--daily-low-gap);
+}
+
+.corner-col > .corner-icon,
+.corner-col :deep(.weather-mark) {
+  width: var(--corner-icon-size);
+  height: var(--corner-icon-size);
+  object-fit: contain;
+  flex: none;
+}
+
+.corner-time,
+.corner-value,
+.corner-label,
+.corner-low {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.corner-time {
+  font-size: 4.3cqh;
+  font-weight: 600;
+}
+
+.corner-value {
+  font-size: 4.6cqh;
+  font-weight: 600;
+}
+
+.corner-label,
+.corner-low {
+  font-size: 3.7cqh;
+  font-weight: 500;
   color: rgba(226, 236, 246, 0.78);
 }
 </style>
