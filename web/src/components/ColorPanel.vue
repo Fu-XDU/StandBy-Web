@@ -186,6 +186,7 @@ const {selectedColorIndex, brightness, numericalStocks} = useFloatConfig()
 
 const cornerOptions: { id: WeatherCornerMode; label: string }[] = [
   { id: 'none', label: '无' },
+  { id: 'suggest', label: '建议' },
   { id: 'today', label: '今日详情' },
   { id: 'hourly', label: '小时预报' },
   { id: 'daily', label: '每日预报' },
