@@ -48,7 +48,7 @@
         </div>
       </div>
 
-      <div v-else-if="weatherCorner === 'today'" class="corner corner-today">
+      <div v-else-if="cornerView === 'today'" class="corner corner-today">
         <div class="corner-cols">
           <div v-for="column in corner.today" :key="column.label" class="corner-col">
             <WeatherMark v-if="column.icon === 'current'" class="corner-glyph" :code="view.code" :tod="view.tod" />
@@ -59,7 +59,7 @@
         </div>
       </div>
 
-      <div v-else-if="weatherCorner === 'hourly' && hourlyColumns.length" class="corner corner-hourly">
+      <div v-else-if="cornerView === 'hourly' && hourlyColumns.length" class="corner corner-hourly">
         <div class="corner-cols">
           <div v-for="(column, index) in hourlyColumns" :key="`${column.label}-${index}`" class="corner-col">
             <span class="corner-time">{{ column.label }}</span>
@@ -69,7 +69,7 @@
         </div>
       </div>
 
-      <div v-else-if="weatherCorner === 'daily' && dailyColumns.length" class="corner corner-daily">
+      <div v-else-if="cornerView === 'daily' && dailyColumns.length" class="corner corner-daily">
         <div class="corner-cols">
           <div v-for="(column, index) in dailyColumns" :key="`${column.label}-${index}`" class="corner-col">
             <span class="corner-time">{{ column.label }}</span>
@@ -79,12 +79,6 @@
           </div>
         </div>
       </div>
-      <img
-        v-if="showRefOverlay"
-        class="weather-ref"
-        :src="iphoneWeatherRef"
-        alt=""
-      />
     </div>
   </div>
 </template>
@@ -98,13 +92,9 @@ import { cityLocalDate } from '@/lib/weatherForecastCache'
 import { readCorner } from './corner'
 import { formatTemperature } from './units'
 import { weatherUnit } from './useWeatherUnits'
-import { weatherCorner } from './useWeatherCorner'
+import { resolveCornerView, weatherCorner } from './useWeatherCorner'
 import WeatherMark from './WeatherMark.vue'
-import iphoneWeatherRef from './assets/iphone-weather-ref.png'
 import type { WeatherView } from './view'
-
-/** 开发时叠上 iPhone 截图，方便逐像素对照。 */
-const showRefOverlay = import.meta.env.DEV
 
 const props = defineProps<{
   view: WeatherView
@@ -124,6 +114,22 @@ const clockText = computed(() => {
 })
 
 const clockChars = computed(() => [...clockText.value])
+
+const cornerTimeH = computed(() => {
+  const digits = props.digits
+  if (digits.length >= 4) {
+    const hour = Number(digits[0] + digits[1])
+    const minute = Number(digits[2] + digits[3])
+    if (Number.isInteger(hour) && Number.isInteger(minute) && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      return hour + minute / 60
+    }
+  }
+  return props.view.params.time
+})
+
+const cornerView = computed(() =>
+  resolveCornerView(weatherCorner.value, cornerTimeH.value, props.view.params.sunrise, props.view.params.sunset),
+)
 
 const tempText = computed(() =>
   weatherReady.value ? String(formatTemperature(props.view.params.temp, weatherUnit.value)) : '—',
@@ -155,7 +161,7 @@ const corner = computed(() => {
 
 const hourlyColumns = computed(() => {
   if (weatherReady.value) return corner.value.hourly
-  if (weatherCorner.value !== 'hourly') return []
+  if (cornerView.value !== 'hourly') return []
   return Array.from({ length: 4 }, () => ({
     label: '—',
     code: 999,
@@ -166,7 +172,7 @@ const hourlyColumns = computed(() => {
 
 const dailyColumns = computed(() => {
   if (weatherReady.value) return corner.value.daily
-  if (weatherCorner.value !== 'daily') return []
+  if (cornerView.value !== 'daily') return []
   return Array.from({ length: 4 }, () => ({
     label: '—',
     code: 999,
@@ -175,7 +181,7 @@ const dailyColumns = computed(() => {
   }))
 })
 
-const showPrecip = computed(() => weatherCorner.value === 'hourly' && corner.value.raining && corner.value.precip != null)
+const showPrecip = computed(() => cornerView.value === 'hourly' && corner.value.raining && corner.value.precip != null)
 
 const precipBars = computed(() => {
   const bars = corner.value.precip?.bars
@@ -233,17 +239,8 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   color: #fff;
   font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
-}
-
-.weather-ref {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  opacity: 0.5;
-  pointer-events: none;
+  --info-text-shadow: 0 0.16cqh 0.7cqh rgba(0, 0, 0, 0.31);
+  --info-icon-shadow: drop-shadow(0 0.16cqh 0.55cqh rgba(0, 0, 0, 0.31));
 }
 
 .weather-condition {
@@ -257,11 +254,13 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1;
+  text-shadow: var(--info-text-shadow);
 }
 
 .weather-condition :deep(.weather-mark) {
   width: 2.54cqw;
   height: 6.6cqh;
+  filter: var(--info-icon-shadow);
 }
 
 .weather-range {
@@ -294,6 +293,7 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   line-height: 0.8;
+  text-shadow: var(--info-text-shadow);
 }
 
 .weather-time > :not(:last-child) {
@@ -447,34 +447,58 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 
 /* 今日详情：图标 → 数值 → 说明 */
 .corner-today {
-  --today-shift: 7cqh;
-  --today-icon-gap: 8.3cqh;
-  --today-label-gap: 1.7cqh;
+  --today-shift: 8.5cqh;
+  --today-icon-size: 10cqh;
+  --today-icon-gap: 6.2cqh;
+  --today-label-gap: 1cqh;
+  --today-value-size: 5cqh;
+  --today-label-size: 4cqh;
   transform: translateY(var(--today-shift));
+}
+
+.corner-today .corner-col > .corner-icon,
+.corner-today .corner-col :deep(.weather-mark) {
+  width: var(--today-icon-size);
+  height: var(--today-icon-size);
 }
 
 .corner-today .corner-value {
   margin-top: var(--today-icon-gap);
+  font-size: var(--today-value-size);
 }
 
 .corner-today .corner-label {
   margin-top: var(--today-label-gap);
+  font-size: var(--today-label-size);
 }
 
 /* 小时预报：时刻 → 图标 → 温度 */
 .corner-hourly {
-  --hourly-shift: 5cqh;
-  --hourly-above-gap: 6.3cqh;
-  --hourly-below-gap: 6.3cqh;
+  --hourly-shift: -1cqh;
+  --hourly-icon-size: 13cqh;
+  --hourly-above-gap: 8.3cqh;
+  --hourly-below-gap: 8cqh;
+  --hourly-time-size: 5.3cqh;
+  --hourly-value-size: 6cqh;
   transform: translateY(var(--hourly-shift));
+}
+
+.corner-hourly .corner-col :deep(.weather-mark) {
+  width: var(--hourly-icon-size);
+  height: var(--hourly-icon-size);
 }
 
 .corner-hourly .corner-glyph {
   margin-top: var(--hourly-above-gap);
 }
 
+.corner-hourly .corner-time {
+  font-size: var(--hourly-time-size);
+}
+
 .corner-hourly .corner-value {
   margin-top: var(--hourly-below-gap);
+  font-size: var(--hourly-value-size);
 }
 
 /* 每日预报：星期 → 图标 → 最高 → 最低 */
@@ -504,6 +528,7 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   height: var(--corner-icon-size);
   object-fit: contain;
   flex: none;
+  filter: var(--info-icon-shadow);
 }
 
 .corner-time,
