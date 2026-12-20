@@ -79,6 +79,12 @@
           </div>
         </div>
       </div>
+      <img
+        v-if="showRefOverlay"
+        class="weather-ref"
+        :src="iphoneWeatherRef"
+        alt=""
+      />
     </div>
   </div>
 </template>
@@ -94,7 +100,11 @@ import { formatTemperature } from './units'
 import { weatherUnit } from './useWeatherUnits'
 import { weatherCorner } from './useWeatherCorner'
 import WeatherMark from './WeatherMark.vue'
+import iphoneWeatherRef from './assets/iphone-weather-ref.png'
 import type { WeatherView } from './view'
+
+/** 开发时叠上 iPhone 截图，方便逐像素对照。 */
+const showRefOverlay = import.meta.env.DEV
 
 const props = defineProps<{
   view: WeatherView
@@ -225,6 +235,17 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   -webkit-font-smoothing: antialiased;
 }
 
+.weather-ref {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .weather-condition {
   position: absolute;
   top: 14.53cqh;
@@ -252,6 +273,7 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   font-weight: 500;
   letter-spacing: -0.005em;
   line-height: 0.8;
+  opacity: 0.78;
 }
 
 .colon {
@@ -296,7 +318,7 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   line-height: 0.72;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .temp-digits {
@@ -397,11 +419,11 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 }
 
 .corner {
-  --corner-icon-size: 10cqh;
+  --corner-icon-size: 13cqh;
   position: absolute;
   top: 44cqh;
-  left: 48cqw;
-  right: 6.2cqw;
+  left: 51cqw;
+  right: 8cqw;
   bottom: 13cqh;
   display: flex;
   align-items: center;
@@ -457,10 +479,10 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 
 /* 每日预报：星期 → 图标 → 最高 → 最低 */
 .corner-daily {
-  --daily-shift: 4cqh;
-  --daily-above-gap: 6.3cqh;
-  --daily-below-gap: 6.3cqh;
-  --daily-low-gap: 1.7cqh;
+  --daily-shift: 2.5cqh;
+  --daily-above-gap: 3.5cqh;
+  --daily-below-gap: 3.2cqh;
+  --daily-low-gap: 1cqh;
   transform: translateY(var(--daily-shift));
 }
 
@@ -495,18 +517,18 @@ function dailyItems(data: unknown): Array<Record<string, unknown>> {
 }
 
 .corner-time {
-  font-size: 4.3cqh;
+  font-size: 5.3cqh;
   font-weight: 600;
 }
 
 .corner-value {
-  font-size: 4.6cqh;
+  font-size: 6cqh;
   font-weight: 600;
 }
 
 .corner-label,
 .corner-low {
-  font-size: 3.7cqh;
+  font-size: 5.7cqh;
   font-weight: 500;
   color: rgba(226, 236, 246, 0.78);
 }
