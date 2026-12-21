@@ -1,6 +1,7 @@
 import { cityLocalDate, type StoredForecastCache } from '../../lib/weatherForecastCache'
 import { POLLUTANT_OPTIONS, weatherTodFor } from './params'
 import { QWEATHER_BY_CODE } from './qweather'
+import { qweatherConditionText, t } from '../../i18n'
 
 /**
  * 把已缓存的和风预报收成开发面板能直接写入的字段。
@@ -150,12 +151,12 @@ function summaryOf(
   hasMoon: boolean,
 ): string {
   const parts: string[] = []
-  if (code != null) parts.push(QWEATHER_BY_CODE[code]?.textZh ?? '天气')
+  if (code != null) parts.push(qweatherConditionText(code) || t('weather.generic'))
   if (temp != null) parts.push(`${Math.round(temp)}℃`)
   if (!parts.length && aqi != null) parts.push(`AQI ${Math.round(aqi)}`)
-  if (!parts.length && hasSun) parts.push('日出日落')
-  if (!parts.length && hasMoon) parts.push('月相')
-  return parts.join(' · ') || '预报'
+  if (!parts.length && hasSun) parts.push(t('weather.sunriseSunset'))
+  if (!parts.length && hasMoon) parts.push(t('weather.moonPhase'))
+  return parts.join(' · ') || t('weather.forecast')
 }
 
 /**
@@ -180,9 +181,24 @@ const MOON_NAME_PHASE: Record<string, number> = {
   上弦月: 0.25,
   盈凸月: 0.375,
   满月: 0.5,
+  滿月: 0.5,
   亏凸月: 0.625,
+  虧凸月: 0.625,
   下弦月: 0.75,
   残月: 0.875,
+  殘月: 0.875,
+  'New Moon': 0,
+  'Waxing Crescent': 0.125,
+  'First Quarter': 0.25,
+  'Waxing Gibbous': 0.375,
+  'Full Moon': 0.5,
+  'Waning Gibbous': 0.625,
+  'Last Quarter': 0.75,
+  'Waning Crescent': 0.875,
+  三日月: 0.125,
+  上弦の月: 0.25,
+  満月: 0.5,
+  下弦の月: 0.75,
 }
 
 function readMoon(
@@ -218,7 +234,8 @@ function phaseFromIcon(value: unknown): number | null {
 
 function phaseFromName(value: unknown): number | null {
   if (typeof value !== 'string') return null
-  return MOON_NAME_PHASE[value.trim()] ?? null
+  const name = value.trim()
+  return MOON_NAME_PHASE[name] ?? MOON_NAME_PHASE[name.replace(/\b\w/g, (ch) => ch.toUpperCase())] ?? null
 }
 
 function dailyWind(daily: Loose | null, tod: 'day' | 'night'): Loose | null {

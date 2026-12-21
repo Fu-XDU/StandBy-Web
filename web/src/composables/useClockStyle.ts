@@ -37,11 +37,11 @@ export const CLOCK_TYPES: ClockTypeDef[] = [
 ]
 
 export const CLOCK_STYLES: ClockStyleOption[] = [
-  { id: 'float', name: '浮动' },
-  { id: 'numerical', name: '数字' },
-  { id: 'analog', name: '指针' },
-  { id: 'world', name: '世界' },
-  { id: 'weather', name: '天气' },
+  { id: 'float', name: 'float' },
+  { id: 'numerical', name: 'numerical' },
+  { id: 'analog', name: 'analog' },
+  { id: 'world', name: 'world' },
+  { id: 'weather', name: 'weather' },
 ]
 
 export function useClockStyle() {

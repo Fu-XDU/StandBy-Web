@@ -3,6 +3,7 @@ import { readApiWeather } from './apiWeather'
 import { weatherTodFor } from './params'
 import type { TimeOfDay } from './types'
 import { formatTemperature, formatWindSpeed, type WeatherUnitSystem } from './units'
+import { t, tm } from '../../i18n'
 
 /** 分钟降水一步 5 分钟，24 步正好两小时。 */
 const PRECIP_STEPS = 24
@@ -54,8 +55,6 @@ interface TimedHour {
   temp: number
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
 export function readCorner(
   cache: StoredForecastCache | null,
   city: { tz?: string; utcOffset?: string } | null,
@@ -93,9 +92,9 @@ export function readTwoHourPrecip(data: unknown): { summary: string; bars: numbe
 /** 第一场雨离现在多久。正在下是「现在」，没有是「无」。 */
 export function rainArrival(values: number[]): string {
   const index = values.findIndex((value) => value > 0)
-  if (index < 0) return '无'
-  if (index === 0) return '现在'
-  return `${index * PRECIP_STEP_MIN}分后`
+  if (index < 0) return t('weather.rainNone')
+  if (index === 0) return t('weather.rainNow')
+  return t('weather.rainIn', { min: index * PRECIP_STEP_MIN })
 }
 
 function readTodayColumns(
@@ -113,10 +112,10 @@ function readTodayColumns(
     {
       icon: rainingSoon ? 'cloud.drizzle.fill' : 'current',
       value: precipValues ? rainArrival(precipValues) : '—',
-      label: '降雨',
+      label: t('weather.rain'),
     },
-    { icon: 'wind', value: patch?.windSpeed != null ? formatWindSpeed(patch.windSpeed, unit) : '—', label: '风' },
-    { icon: 'humidity.fill', value: patch?.humidity != null ? `${Math.round(patch.humidity)}%` : '—', label: '湿度' },
+    { icon: 'wind', value: patch?.windSpeed != null ? formatWindSpeed(patch.windSpeed, unit) : '—', label: t('weather.wind') },
+    { icon: 'humidity.fill', value: patch?.humidity != null ? `${Math.round(patch.humidity)}%` : '—', label: t('weather.humidity') },
     air,
   ]
 }
@@ -208,7 +207,7 @@ export function readHourColumns(
   if (!source.length) return []
   const chosen = source.length > 4 ? pickEveryThreeHours(source) : source
   return chosen.slice(0, 4).map((item) => ({
-    label: `${item.hour}时`,
+    label: t('weather.hourLabel', { hour: item.hour }),
     code: item.code,
     tod: weatherTodFor(item.hour, sunrise, sunset),
     temp: `${formatTemperature(item.temp, unit)}°`,
@@ -302,9 +301,9 @@ function weatherCode(value: unknown): number {
 
 function dayLabel(date: string, today: string): string {
   const diff = Math.round((utcDate(date).getTime() - utcDate(today).getTime()) / 86_400_000)
-  if (diff === 0) return '今天'
-  if (diff === 1) return '明天'
-  return WEEKDAYS[utcDate(date).getUTCDay()]
+  if (diff === 0) return t('weather.today')
+  if (diff === 1) return t('weather.tomorrow')
+  return tm<string[]>('clock.weekdays')[utcDate(date).getUTCDay()]
 }
 
 function utcDate(ymdText: string): Date {

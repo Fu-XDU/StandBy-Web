@@ -67,7 +67,7 @@
         dominant-baseline="central"
       >
         <tspan class="day">{{ dayOfMonth }}</tspan>
-        <tspan class="weekday" :class="{ night: isNightMode }" dx="0.35em">周{{ weekday }}</tspan>
+        <tspan class="weekday" :class="{ night: isNightMode }" dx="0.35em">{{ weekday }}</tspan>
       </text>
 
       <g :transform="`translate(${centerX} ${centerY})`">
@@ -110,6 +110,9 @@ export const analogNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { clockNow } from '@/composables/useTime'
+import { tm, useI18n } from '@/i18n'
+
+const { locale } = useI18n()
 
 defineProps<{
   digits: string[]
@@ -255,7 +258,10 @@ const secondAngle = computed(() => {
 })
 
 const dayOfMonth = computed(() => now.value.getDate())
-const weekday = computed(() => ['日', '一', '二', '三', '四', '五', '六'][now.value.getDay()])
+const weekday = computed(() => {
+  void locale.value
+  return tm<string[]>('clock.weekdays')[now.value.getDay()]
+})
 
 const dateX = computed(() => centerX.value + (width.value / 2) * DATE_X)
 

@@ -10,8 +10,10 @@ import {useClockStyle, CLOCK_TYPES} from '@/composables/useClockStyle'
 import {startWeatherForecast} from '@/composables/useWeatherForecast'
 import {bindOpenSettings} from '@/composables/useSettingsOpener'
 import {isFullscreenActive, requestAppFullscreen} from '@/utils/fullscreen'
+import {useElementPlusLocale} from '@/i18n/elementPlus'
 
 const {clockStyle} = useClockStyle()
+const elementPlusLocale = useElementPlusLocale()
 startWeatherForecast()
 
 function locateClockStyle(id: string): { typeIndex: number; styleIndex: number } | null {
@@ -228,6 +230,7 @@ const currentStyleDef = computed(() => currentType.value.styles[styleIndex.value
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
+  <el-config-provider :locale="elementPlusLocale">
   <div ref="root" class="standby-root">
     <!-- anti-burn 外层，只负责 translate -->
     <div ref="antiBurn" class="clock-anti-burn">
@@ -278,6 +281,7 @@ const currentStyleDef = computed(() => currentType.value.styles[styleIndex.value
         @close="settingsVisible = false"
     />
   </div>
+  </el-config-provider>
 </template>
 
 <style>

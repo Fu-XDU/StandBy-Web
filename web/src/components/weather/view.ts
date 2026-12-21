@@ -1,5 +1,6 @@
 import { QWEATHER_BY_CODE } from './qweather'
 import type { SceneKey, TimeOfDay, WeatherParams } from './types'
+import { qweatherConditionText } from '../../i18n'
 
 /**
  * 背景层和信息层共用的天气视图。
@@ -9,6 +10,7 @@ export interface WeatherView {
   code: number
   textZh: string
   textEn: string
+  text: string
   scene: SceneKey
   tod: TimeOfDay
   /** 云量 0..1 */
@@ -44,6 +46,7 @@ export function buildWeatherView(input: WeatherViewInput): WeatherView {
     code: input.code,
     textZh: item?.textZh ?? '未知',
     textEn: item?.textEn ?? 'Unknown',
+    text: qweatherConditionText(input.code),
     scene: input.scene,
     tod: input.tod,
     cover: input.coverPct / 100,
