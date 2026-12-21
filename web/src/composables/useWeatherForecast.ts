@@ -15,11 +15,11 @@ import {
   type StoredForecastCache,
 } from '@/lib/weatherForecastCache'
 import { useWeatherSettings } from '@/composables/useWeatherSettings'
+import { locale, qweatherLang } from '@/i18n'
 
 /** 逐小时预报取 24 小时，每日预报取 7 天。这两档是城市预报的常用范围。 */
 const HOURLY_HOURS = '24h'
 const DAILY_DAYS = '7d'
-const LANG = 'zh'
 
 const { credentialReady, selectedCity, readStoredCredential } = useWeatherSettings()
 
@@ -36,7 +36,7 @@ const retryAt = new Map<ForecastKind, number>()
 export function startWeatherForecast() {
   if (started) return
   started = true
-  watch([credentialReady, selectedCity], () => {
+  watch([credentialReady, selectedCity, locale], () => {
     window.clearTimeout(timer)
     void refresh()
   }, { immediate: true })
@@ -51,8 +51,10 @@ async function refresh() {
   const credential = readStoredCredential()
   if (!credential || gen !== generation || selectedCity.value?.id !== city.id) return
 
-  if (stateCityId !== city.id) {
-    stateCityId = city.id
+  const lang = qweatherLang()
+  const stateKey = `${city.id}:${lang}`
+  if (stateCityId !== stateKey) {
+    stateCityId = stateKey
     blocked.clear()
     retryAt.clear()
   }
@@ -70,7 +72,7 @@ async function refresh() {
         if (gen !== generation || selectedCity.value?.id !== city.id) return
         const entry: ForecastCacheEntry = { fetchedAt: Date.now(), data }
         if (isDatedForecast(kind)) entry.date = date
-        cache = { ...cache, [kind]: entry }
+        cache = { ...cache, lang: qweatherLang(), [kind]: entry }
         retryAt.delete(kind)
         publish(cache)
       } catch (error) {
@@ -92,18 +94,23 @@ async function refresh() {
   }, Math.max(delay, 1000))
 }
 
+function cacheLang(cache: StoredForecastCache | null | undefined): string {
+  return cache?.lang ?? 'zh'
+}
+
 function shouldFetch(cache: StoredForecastCache, kind: ForecastKind, now: number, date: string): boolean {
   if (blocked.has(kind)) return false
-  const queryDate = isDatedForecast(kind) ? date : undefined
-  if (isForecastFresh(cache[kind], kind, now, queryDate)) return false
   const retry = retryAt.get(kind)
-  return retry == null || retry <= now
+  if (retry != null && retry > now) return false
+  if (cacheLang(cache) !== qweatherLang()) return true
+  const queryDate = isDatedForecast(kind) ? date : undefined
+  return !isForecastFresh(cache[kind], kind, now, queryDate)
 }
 
 function cacheFor(cityId: string): StoredForecastCache {
   const stored = readCache()
   if (stored?.cityId === cityId) return stored
-  return { v: 1, cityId }
+  return { v: 1, cityId, lang: qweatherLang() }
 }
 
 function readCache(): StoredForecastCache | null {
@@ -117,7 +124,9 @@ function readCache(): StoredForecastCache | null {
 }
 
 function publish(cache: StoredForecastCache) {
-  weatherForecast.value = cache.cityId === selectedCity.value?.id ? cache : weatherForecast.value
+  const next = { ...cache, lang: cache.lang ?? qweatherLang() }
+  weatherForecast.value = next.cityId === selectedCity.value?.id ? next : weatherForecast.value
+  cache = next
   try {
     localStorage.setItem(WEATHER_FORECAST_CACHE_KEY, JSON.stringify(cache))
   } catch {
@@ -132,23 +141,23 @@ function retryable(error: unknown): boolean {
 async function requestKind(client: QWeather, city: CityLocation, kind: ForecastKind, date: string) {
   switch (kind) {
     case 'hourly':
-      return client.weather.hourly({ hours: HOURLY_HOURS, location: city.id, lang: LANG })
+      return client.weather.hourly({ hours: HOURLY_HOURS, location: city.id, lang: qweatherLang() })
     case 'daily':
-      return client.weather.daily({ days: DAILY_DAYS, location: city.id, lang: LANG })
+      return client.weather.daily({ days: DAILY_DAYS, location: city.id, lang: qweatherLang() })
     case 'minutely': {
       const point = cityPoint(city)
       if (!point) throw new Error('分钟级降水缺少经纬度')
-      return client.minutely.precipitation({ location: point.location, lang: LANG })
+      return client.minutely.precipitation({ location: point.location, lang: qweatherLang() })
     }
     case 'air': {
       const point = cityPoint(city)
       if (!point) throw new Error('空气质量缺少经纬度')
-      return client.air.current({ latitude: point.latitude, longitude: point.longitude, lang: LANG })
+      return client.air.current({ latitude: point.latitude, longitude: point.longitude, lang: qweatherLang() })
     }
     case 'sun':
       return client.astronomy.sun({ location: city.id, date })
     case 'moon':
-      return client.astronomy.moon({ location: city.id, date, lang: LANG })
+      return client.astronomy.moon({ location: city.id, date, lang: qweatherLang() })
   }
 }
 

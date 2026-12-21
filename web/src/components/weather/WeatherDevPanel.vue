@@ -8,13 +8,13 @@
         @pointerdown.stop
         @click.stop="applyApi"
       >
-        应用API天气
+        {{ t('dev.applyApi') }}
       </button>
       <button
         type="button"
         class="weather-dev-fold"
         :aria-expanded="!collapsed"
-        :aria-label="collapsed ? '展开调试面板' : '收起调试面板'"
+        :aria-label="collapsed ? t('dev.expand') : t('dev.collapse')"
         @pointerdown.stop
         @click.stop="collapsed = !collapsed"
       >
@@ -26,40 +26,40 @@
     <div v-show="!collapsed" class="weather-dev-body">
     <span class="weather-dev-status">{{ applyHint }}</span>
     <label class="weather-dev-row">
-      <span class="lbl">天气</span>
+      <span class="lbl">{{ t('dev.weather') }}</span>
       <select
         v-model.number="preview.code"
         class="weather-dev-select"
-        aria-label="和风天气状况"
+        :aria-label="t('dev.condition')"
         @pointerdown.stop
         @change="preview.selectCode()"
       >
         <option v-for="item in QWEATHER_CONDITIONS" :key="item.code" :value="item.code">
-          {{ item.code }} {{ item.textZh }}
+          {{ item.code }} {{ qweatherConditionText(item.code) }}
         </option>
       </select>
     </label>
     <div class="weather-dev-switch">
       <button
-        v-for="t in TIME_OF_DAY_KEYS"
-        :key="t"
+        v-for="tod in TIME_OF_DAY_KEYS"
+        :key="tod"
         type="button"
-        :class="{ on: t === preview.tod }"
+        :class="{ on: tod === preview.tod }"
         @pointerdown.stop
-        @click.stop="preview.selectTod(t)"
+        @click.stop="preview.selectTod(tod)"
       >
-        {{ t === 'day' ? '白天' : '夜晚' }}
+        {{ tod === 'day' ? t('dev.day') : t('dev.night') }}
       </button>
       <span class="weather-dev-scene">{{ preview.scene }} · {{ fmtHour(preview.timeH) }}</span>
     </div>
 
-    <div class="weather-dev-sec">云与降水（cloud / pop / precip）</div>
+    <div class="weather-dev-sec">{{ t('dev.cloudSection') }}</div>
     <div class="weather-dev-row">
-      <span class="lbl">降水强度</span>
+      <span class="lbl">{{ t('dev.precipIntensity') }}</span>
       <span class="val weather-dev-precip">{{ preview.precipPct !== null ? `${preview.precipPct}%` : '—' }}</span>
     </div>
     <div class="weather-dev-row">
-      <span class="lbl">彩虹</span>
+      <span class="lbl">{{ t('dev.rainbow') }}</span>
       <button
         type="button"
         class="weather-dev-toggle"
@@ -67,12 +67,12 @@
         @pointerdown.stop
         @click.stop="preview.rainbowOn = !preview.rainbowOn"
       >
-        {{ preview.rainbowOn ? '开' : '关' }}
+        {{ preview.rainbowOn ? t('dev.on') : t('dev.off') }}
       </button>
-      <span class="weather-dev-hint">{{ preview.rainbowPossible ? '当前场景可显示' : '仅多云/小雨/雨/雨夹雪白天' }}</span>
+      <span class="weather-dev-hint">{{ preview.rainbowPossible ? t('dev.rainbowPossible') : t('dev.rainbowHint') }}</span>
     </div>
     <div class="weather-dev-row">
-      <span class="lbl">流星</span>
+      <span class="lbl">{{ t('dev.meteor') }}</span>
       <button
         type="button"
         class="weather-dev-toggle"
@@ -80,182 +80,182 @@
         @pointerdown.stop
         @click.stop="emit('meteor')"
       >
-        触发流星
+        {{ t('dev.triggerMeteor') }}
       </button>
-      <span class="weather-dev-hint">晴夜更明显</span>
+      <span class="weather-dev-hint">{{ t('dev.meteorHint') }}</span>
     </div>
     <label class="weather-dev-row">
-      <span class="lbl">云量</span>
-      <input v-model.number="preview.coverPct" type="range" min="0" max="100" step="1" aria-label="云量" @pointerdown.stop />
+      <span class="lbl">{{ t('dev.cloudCover') }}</span>
+      <input v-model.number="preview.coverPct" type="range" min="0" max="100" step="1" :aria-label="t('dev.cloudCover')" @pointerdown.stop />
       <span class="val">{{ preview.coverPct }}%</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">云高</span>
+      <span class="lbl">{{ t('dev.cloudHeight') }}</span>
       <input
         v-model.number="preview.heightPct"
         type="range"
         min="0"
         max="100"
         step="1"
-        aria-label="云层高度"
+        :aria-label="t('dev.cloudHeightAria')"
         @pointerdown.stop
       />
       <span class="val">{{ preview.heightPct }}%</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">降水概率</span>
-      <input v-model.number="preview.pop" type="range" min="0" max="100" step="1" aria-label="降水概率" @pointerdown.stop />
+      <span class="lbl">{{ t('dev.pop') }}</span>
+      <input v-model.number="preview.pop" type="range" min="0" max="100" step="1" :aria-label="t('dev.pop')" @pointerdown.stop />
       <span class="val">{{ preview.pop }}%</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">降水量</span>
+      <span class="lbl">{{ t('dev.precip') }}</span>
       <input
         v-model.number="preview.precip"
         type="range"
         min="0"
         max="20"
         step="0.5"
-        aria-label="降水量"
+        :aria-label="t('dev.precip')"
         @pointerdown.stop
       />
       <span class="val">{{ preview.precip.toFixed(1) }}mm</span>
     </label>
 
-    <div class="weather-dev-sec">风（windSpeed / wind360）</div>
+    <div class="weather-dev-sec">{{ t('dev.windSection') }}</div>
     <label class="weather-dev-row">
-      <span class="lbl">风速</span>
+      <span class="lbl">{{ t('dev.windSpeed') }}</span>
       <input
         v-model.number="preview.windSpeed"
         type="range"
         min="0"
         max="60"
         step="1"
-        aria-label="风速"
+        :aria-label="t('dev.windSpeed')"
         @pointerdown.stop
       />
       <span class="val">{{ preview.windSpeed }}km/h</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">风向</span>
+      <span class="lbl">{{ t('dev.windDir') }}</span>
       <input
         v-model.number="preview.wind360"
         type="range"
         min="0"
         max="360"
         step="5"
-        aria-label="风向"
+        :aria-label="t('dev.windDir')"
         @pointerdown.stop
       />
       <span class="val">{{ windDirLabel(preview.wind360) }} {{ preview.wind360 }}°</span>
     </label>
 
-    <div class="weather-dev-sec">气温与空气（temp / humidity / aqi）</div>
+    <div class="weather-dev-sec">{{ t('dev.airSection') }}</div>
     <label class="weather-dev-row">
-      <span class="lbl">气温</span>
-      <input v-model.number="preview.temp" type="range" min="-30" max="50" step="1" aria-label="气温" @pointerdown.stop />
+      <span class="lbl">{{ t('dev.temp') }}</span>
+      <input v-model.number="preview.temp" type="range" min="-30" max="50" step="1" :aria-label="t('dev.temp')" @pointerdown.stop />
       <span class="val">{{ preview.temp }}℃</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">湿度</span>
+      <span class="lbl">{{ t('dev.humidity') }}</span>
       <input
         v-model.number="preview.humidity"
         type="range"
         min="0"
         max="100"
         step="1"
-        aria-label="相对湿度"
+        :aria-label="t('dev.humidityAria')"
         @pointerdown.stop
       />
       <span class="val">{{ preview.humidity }}%</span>
     </label>
     <label class="weather-dev-row">
       <span class="lbl">AQI</span>
-      <input v-model.number="preview.aqi" type="range" min="0" max="500" step="1" aria-label="空气质量指数" @pointerdown.stop />
+      <input v-model.number="preview.aqi" type="range" min="0" max="500" step="1" :aria-label="t('dev.aqiAria')" @pointerdown.stop />
       <span class="val">{{ aqiLevelLabel(preview.aqi) }} {{ preview.aqi }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">首要污染物</span>
-      <select v-model="preview.pollutant" class="weather-dev-select" aria-label="首要污染物" @pointerdown.stop>
+      <span class="lbl">{{ t('dev.pollutant') }}</span>
+      <select v-model="preview.pollutant" class="weather-dev-select" :aria-label="t('dev.pollutant')" @pointerdown.stop>
         <option v-for="p in POLLUTANT_OPTIONS" :key="p.code" :value="p.code">{{ p.label }}</option>
       </select>
     </label>
 
-    <div class="weather-dev-sec">天文（time / sunrise / sunset / moon）</div>
+    <div class="weather-dev-sec">{{ t('dev.astroSection') }}</div>
     <label class="weather-dev-row">
-      <span class="lbl">时间</span>
+      <span class="lbl">{{ t('dev.time') }}</span>
       <input
         v-model.number="preview.timeH"
         type="range"
         min="0"
         max="24"
         step="0.25"
-        aria-label="当前时间"
+        :aria-label="t('dev.timeAria')"
         @pointerdown.stop
         @input="preview.holdClock()"
       />
       <span class="val">{{ fmtHour(preview.timeH) }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">日出</span>
+      <span class="lbl">{{ t('dev.sunrise') }}</span>
       <input
         v-model.number="preview.sunriseH"
         type="range"
         min="0"
         max="12"
         step="0.25"
-        aria-label="日出时间"
+        :aria-label="t('dev.sunriseAria')"
         @pointerdown.stop
       />
       <span class="val">{{ fmtHour(preview.sunriseH) }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">日落</span>
+      <span class="lbl">{{ t('dev.sunset') }}</span>
       <input
         v-model.number="preview.sunsetH"
         type="range"
         min="12"
         max="24"
         step="0.25"
-        aria-label="日落时间"
+        :aria-label="t('dev.sunsetAria')"
         @pointerdown.stop
       />
       <span class="val">{{ fmtHour(preview.sunsetH) }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">月升</span>
+      <span class="lbl">{{ t('dev.moonrise') }}</span>
       <input
         v-model.number="preview.moonriseH"
         type="range"
         min="0"
         max="24"
         step="0.25"
-        aria-label="月升时间"
+        :aria-label="t('dev.moonriseAria')"
         @pointerdown.stop
       />
       <span class="val">{{ fmtHour(preview.moonriseH) }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">月落</span>
+      <span class="lbl">{{ t('dev.moonset') }}</span>
       <input
         v-model.number="preview.moonsetH"
         type="range"
         min="0"
         max="24"
         step="0.25"
-        aria-label="月落时间"
+        :aria-label="t('dev.moonsetAria')"
         @pointerdown.stop
       />
       <span class="val">{{ fmtHour(preview.moonsetH) }}</span>
     </label>
     <label class="weather-dev-row">
-      <span class="lbl">月相</span>
+      <span class="lbl">{{ t('dev.moonPhase') }}</span>
       <input
         :value="preview.moonIndex"
         type="range"
         min="0"
         max="27"
         step="1"
-        aria-label="月相"
+        :aria-label="t('dev.moonPhase')"
         @pointerdown.stop
         @input="onMoonSlider"
       />
@@ -274,6 +274,7 @@ import { TIME_OF_DAY_KEYS } from './conditions'
 import { POLLUTANT_OPTIONS, aqiLevelLabel, fmtHour, moonPhaseName, windDirLabel } from './params'
 import { QWEATHER_CONDITIONS } from './qweather'
 import { useWeatherPreviewState } from './useWeatherPreview'
+import { qweatherConditionText, useI18n } from '@/i18n'
 
 defineProps<{
   /** 背景贴图加载完成前，流星按钮不可点 */
@@ -286,6 +287,7 @@ const emit = defineEmits<{
 
 const preview = useWeatherPreviewState()
 const { selectedCity } = useWeatherSettings()
+const { t, locale } = useI18n()
 const appliedText = ref('')
 const collapsed = ref(false)
 
@@ -302,15 +304,16 @@ const canApply = computed(() => {
 
 const applyHint = computed(() => {
   if (appliedText.value) return appliedText.value
-  if (!selectedCity.value) return '先在设置里选择城市'
-  if (!weatherForecast.value) return '天气数据还没返回'
-  if (!canApply.value) return '预报里没有可用字段'
-  return `${selectedCity.value.name} 的预报已缓存`
+  void locale.value
+  if (!selectedCity.value) return t('dev.needCity')
+  if (!weatherForecast.value) return t('dev.waiting')
+  if (!canApply.value) return t('dev.noFields')
+  return t('dev.cached', { name: selectedCity.value.name })
 })
 
 function applyApi(): void {
   const summary = preview.applyApiWeather()
-  appliedText.value = summary ? `已应用 ${summary}` : '预报里没有可用字段'
+  appliedText.value = summary ? t('dev.applied', { summary }) : t('dev.noFields')
 }
 
 function onMoonSlider(event: Event): void {

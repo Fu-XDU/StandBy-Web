@@ -1,6 +1,6 @@
 <template>
   <div class="color-panel-overlay" @click.self="$emit('close')">
-    <button class="settings-btn" @click="$emit('open-settings')" aria-label="设置">
+    <button class="settings-btn" @click="$emit('open-settings')" :aria-label="t('common.settings')">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
            stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3"/>
@@ -40,7 +40,7 @@
             v-if="styleId === 'weather'"
             class="fullscreen-btn"
             type="button"
-            :aria-label="isFullscreen ? '退出全屏' : '全屏'"
+            :aria-label="isFullscreen ? t('panel.exitFullscreen') : t('panel.fullscreen')"
             @pointerdown.stop
             @touchend.stop.prevent="onFullscreenTap"
             @click.stop.prevent="onFullscreenTap"
@@ -63,7 +63,7 @@
       </div>
 
       <div v-if="styleId === 'weather'" class="corner-panel">
-        <span class="corner-panel-title">更多信息</span>
+        <span class="corner-panel-title">{{ t('panel.moreInfo') }}</span>
         <div class="corner-options">
           <button
             v-for="option in cornerOptions"
@@ -82,18 +82,18 @@
       <!-- 数字时钟专属：长按选择股票行情 -->
       <div v-if="styleId === 'numerical'" class="stock-panel-box">
         <div class="stock-panel-top">
-          <span class="stock-panel-title">股票行情展示</span>
+          <span class="stock-panel-title">{{ t('panel.stocks') }}</span>
           <span class="stock-panel-count">{{ (numericalStocks || []).length }}/3</span>
         </div>
         <div v-if="stockLoadError" class="stock-error-row">
           <span class="stock-error-msg">{{ stockLoadError }}</span>
-          <button class="retry-btn" type="button" @click="loadStockOptions">重试</button>
+          <button class="retry-btn" type="button" @click="loadStockOptions">{{ t('common.retry') }}</button>
         </div>
         <el-select
           v-model="numericalStocks"
           multiple
           :multiple-limit="3"
-          placeholder="选择股票/行情 (最多3项)"
+          :placeholder="t('panel.stockPlaceholder')"
           size="small"
           class="stock-panel-select"
           :loading="isLoadingStocks"
@@ -131,7 +131,7 @@
         <button
             class="fullscreen-btn"
             type="button"
-            :aria-label="isFullscreen ? '退出全屏' : '全屏'"
+            :aria-label="isFullscreen ? t('panel.exitFullscreen') : t('panel.fullscreen')"
             @pointerdown.stop
             @touchend.stop.prevent="onFullscreenTap"
             @click.stop.prevent="onFullscreenTap"
@@ -171,6 +171,7 @@ import {
   requestAppFullscreen,
   supportsNativeFullscreen,
 } from '@/utils/fullscreen'
+import {useI18n} from '@/i18n'
 
 const props = defineProps<{
   colors: string[][]
@@ -183,14 +184,18 @@ const emit = defineEmits<{
 }>()
 
 const {selectedColorIndex, brightness, numericalStocks} = useFloatConfig()
+const {t, locale} = useI18n()
 
-const cornerOptions: { id: WeatherCornerMode; label: string }[] = [
-  { id: 'none', label: '无' },
-  { id: 'suggest', label: '建议' },
-  { id: 'today', label: '今日详情' },
-  { id: 'hourly', label: '小时预报' },
-  { id: 'daily', label: '每日预报' },
-]
+const cornerOptions = computed(() => {
+  void locale.value
+  return [
+    { id: 'none' as const, label: t('panel.cornerNone') },
+    { id: 'suggest' as const, label: t('panel.cornerSuggest') },
+    { id: 'today' as const, label: t('panel.cornerToday') },
+    { id: 'hourly' as const, label: t('panel.cornerHourly') },
+    { id: 'daily' as const, label: t('panel.cornerDaily') },
+  ]
+})
 
 const selectCorner = (id: WeatherCornerMode) => {
   weatherCorner.value = id
@@ -235,8 +240,8 @@ const loadStockOptions = async () => {
     const data = await fetchGlanceMenu()
     availableStockOptions.value = extractStockItems(data.menu)
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : '网络连接失败'
-    stockLoadError.value = `接口异常 (${msg})`
+    const msg = err instanceof Error ? err.message : t('panel.stockNetworkError')
+    stockLoadError.value = t('panel.stockApiError', { msg })
   } finally {
     isLoadingStocks.value = false
   }
@@ -266,10 +271,10 @@ const syncFullscreenState = () => {
 
 const showHomeScreenGuide = async () => {
   await ElMessageBox.alert(
-    'iPhone / iPad 的浏览器（含 Chrome）无法网页全屏。\n\n请点击底部分享按钮 →「添加到主屏幕」，再从主屏幕打开，即可全屏显示时钟。',
-    '如何全屏显示',
+    t('panel.fullscreenGuide'),
+    t('panel.fullscreenGuideTitle'),
     {
-      confirmButtonText: '知道了',
+      confirmButtonText: t('common.confirm'),
       customClass: 'fullscreen-guide-box',
     },
   )
@@ -279,7 +284,7 @@ const toggleFullscreen = async () => {
   resetAutoClose()
 
   if (isStandaloneDisplay()) {
-    ElMessage.success('当前已是全屏显示')
+    ElMessage.success(t('panel.alreadyFullscreen'))
     syncFullscreenState()
     return
   }

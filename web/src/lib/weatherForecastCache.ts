@@ -29,6 +29,8 @@ export interface ForecastCacheEntry<T = unknown> {
 export interface StoredForecastCache {
   v: 1
   cityId: string
+  /** 拉取预报时用的和风 lang。旧缓存没有该字段时按 zh 处理。 */
+  lang?: string
   hourly?: ForecastCacheEntry
   daily?: ForecastCacheEntry
   minutely?: ForecastCacheEntry
@@ -126,6 +128,7 @@ export function parseForecastCache(raw: unknown): StoredForecastCache | null {
   const record = raw as Partial<StoredForecastCache>
   if (record.v !== 1 || typeof record.cityId !== 'string' || !record.cityId) return null
   const cache: StoredForecastCache = { v: 1, cityId: record.cityId }
+  if (typeof record.lang === 'string' && record.lang) cache.lang = record.lang
   for (const kind of FORECAST_KINDS) {
     const entry = parseEntry(record[kind], isDatedForecast(kind))
     if (entry) cache[kind] = entry

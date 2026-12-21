@@ -150,8 +150,8 @@
           enterkeyhint="done"
           autocomplete="off"
           spellcheck="false"
-          placeholder="城市名称"
-          aria-label="城市名称"
+          :placeholder="t('world.cityName')"
+          :aria-label="t('world.cityName')"
           @keydown.enter.prevent="saveCity"
           @keydown.esc.prevent="closeCityEditor"
         />
@@ -159,7 +159,7 @@
       <button
         type="button"
         class="world-place"
-        aria-label="修改城市名称"
+        :aria-label="t('world.editCityName')"
         @pointerdown.stop
         @mousedown.stop
         @touchstart.stop
@@ -200,6 +200,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useLocalStorageSync } from '@/composables/useLocalStorageSync'
 import { useFloatConfig } from '@/composables/useFloatConfig'
 import { clockNow } from '@/composables/useTime'
+import { t } from '@/i18n'
 
 // 从上到下是北到南，从左到右是西到东。0 没点，1 陆地点，2 橙色城市点。
 // 行数和每行字符数就是网格。点在地图宽高里均匀排开，每行字符数要一样。
@@ -275,7 +276,7 @@ const solarLat = (lat: number) => {
 }
 
 const root = ref<HTMLElement | null>(null)
-const cityName = ref('深圳市')
+const cityName = ref(t('world.defaultCity'))
 const cityEditorOpen = ref(false)
 const cityDraft = ref('')
 const cityInput = ref<HTMLInputElement | null>(null)

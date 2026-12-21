@@ -1,18 +1,18 @@
 <template>
   <section class="weather-settings">
     <div class="setting-row">
-      <span class="setting-label">天气</span>
+      <span class="setting-label">{{ t('weather.title') }}</span>
     </div>
 
     <div class="unit-row">
-      <span class="field-label">单位</span>
-      <div class="unit-toggle" role="group" aria-label="单位制">
-        <button type="button" :class="{ on: weatherUnit === 'metric' }" @click="weatherUnit = 'metric'">公制</button>
-        <button type="button" :class="{ on: weatherUnit === 'imperial' }" @click="weatherUnit = 'imperial'">英制</button>
+      <span class="field-label">{{ t('weather.unit') }}</span>
+      <div class="unit-toggle" role="group" :aria-label="t('weather.unitSystem')">
+        <button type="button" :class="{ on: weatherUnit === 'metric' }" @click="weatherUnit = 'metric'">{{ t('weather.metric') }}</button>
+        <button type="button" :class="{ on: weatherUnit === 'imperial' }" @click="weatherUnit = 'imperial'">{{ t('weather.imperial') }}</button>
       </div>
     </div>
 
-    <p class="hint">您的API KEY是安全的，不会离开本地浏览器，相关网络请求会直达天气服务提供商</p>
+    <p class="hint">{{ t('weather.apiKeySafe') }}</p>
 
     <form class="credential-form" @submit.prevent="verifyKey">
       <div class="credential-row">
@@ -21,15 +21,15 @@
             API Host
             <el-tooltip trigger="hover" placement="top" effect="dark" popper-class="weather-help">
               <template #content>
-                在
+                {{ t('weather.helpBefore') }}
                 <a
-                  href="https://console.qweather.com/setting?lang=zh"
+                  :href="`https://console.qweather.com/setting?lang=${consoleLang}`"
                   target="_blank"
                   rel="noopener noreferrer"
-                >这里</a>
-                获取
+                >{{ t('weather.helpHere') }}</a>
+                {{ t('weather.helpAfterHost') }}
               </template>
-              <button type="button" class="help-mark" aria-label="如何获取 API Host">?</button>
+              <button type="button" class="help-mark" :aria-label="t('weather.howToGetHost')">?</button>
             </el-tooltip>
           </span>
           <input
@@ -48,15 +48,15 @@
             API KEY
             <el-tooltip trigger="hover" placement="top" effect="dark" popper-class="weather-help">
               <template #content>
-                在
+                {{ t('weather.helpBefore') }}
                 <a
-                  href="https://console.qweather.com/project?lang=zh"
+                  :href="`https://console.qweather.com/project?lang=${consoleLang}`"
                   target="_blank"
                   rel="noopener noreferrer"
-                >这里</a>
-                创建应用并获取
+                >{{ t('weather.helpHere') }}</a>
+                {{ t('weather.helpAfterKey') }}
               </template>
-              <button type="button" class="help-mark" aria-label="如何获取 API KEY">?</button>
+              <button type="button" class="help-mark" :aria-label="t('weather.howToGetKey')">?</button>
             </el-tooltip>
           </span>
           <input
@@ -65,42 +65,42 @@
             type="password"
             autocomplete="new-password"
             spellcheck="false"
-            placeholder="控制台里的 API KEY"
+            :placeholder="t('weather.apiKeyPlaceholder')"
             aria-label="API KEY"
             :disabled="credentialReady"
           />
         </div>
       </div>
       <div class="action-row">
-        <span v-if="credentialReady" class="verified-tag">API KEY 验证通过</span>
+        <span v-if="credentialReady" class="verified-tag">{{ t('weather.verified') }}</span>
         <button v-else class="action-btn" type="submit" :disabled="verifying || !canVerify">
-          {{ verifying ? '验证中…' : '验证' }}
+          {{ verifying ? t('weather.verifying') : t('weather.verify') }}
         </button>
         <button v-if="credentialReady" class="action-btn" type="button" @click="confirmClear">
-          清除已存储的API信息
+          {{ t('weather.clearStored') }}
         </button>
         <p v-if="verifyError" class="status error">{{ verifyError }}</p>
-        <p v-else-if="needsReverify" class="status error">本地保存的 API 信息已变化，请重新验证</p>
+        <p v-else-if="needsReverify" class="status error">{{ t('weather.reverify') }}</p>
       </div>
     </form>
 
     <div class="city-block">
       <div class="city-row">
         <p v-if="selectedCity" class="selected-city">
-          已选城市：{{ selectedCity.name }}<span v-if="citySubtitle(selectedCity)"> · {{ citySubtitle(selectedCity) }}</span>
+          {{ t('weather.selectedCity', { name: selectedCity.name, detail: citySubtitle(selectedCity) ? ` · ${citySubtitle(selectedCity)}` : '' }) }}
         </p>
         <button class="action-btn" type="button" :disabled="!credentialReady" @click="openCityPicker">
-          {{ selectedCity ? '更改' : '选择城市' }}
+          {{ selectedCity ? t('weather.change') : t('weather.chooseCity') }}
         </button>
       </div>
-      <p v-if="!credentialReady" class="hint">API KEY 验证通过后才能选择城市</p>
+      <p v-if="!credentialReady" class="hint">{{ t('weather.verifyFirst') }}</p>
     </div>
 
     <div v-if="cityPickerOpen" class="city-picker-backdrop" @click.self="closeCityPicker">
-      <div class="city-picker" role="dialog" aria-modal="true" aria-label="选择城市" @keydown.esc="closeCityPicker">
+      <div class="city-picker" role="dialog" aria-modal="true" :aria-label="t('weather.chooseCity')" @keydown.esc="closeCityPicker">
         <div class="picker-header">
-          <span class="picker-title">{{ selectedCity ? '更改城市' : '选择城市' }}</span>
-          <button class="picker-close" type="button" aria-label="关闭" @click="closeCityPicker">
+          <span class="picker-title">{{ selectedCity ? t('weather.changeCity') : t('weather.chooseCity') }}</span>
+          <button class="picker-close" type="button" :aria-label="t('common.close')" @click="closeCityPicker">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
               <line x1="18" y1="6" x2="6" y2="18"/>
               <line x1="6" y1="6" x2="18" y2="18"/>
@@ -116,15 +116,15 @@
             maxlength="40"
             autocomplete="off"
             spellcheck="false"
-            placeholder="输入城市"
-            aria-label="城市"
+            :placeholder="t('weather.enterCity')"
+            :aria-label="t('weather.city')"
           />
           <button class="action-btn" type="submit" :disabled="searching || !cityQuery.trim()">
-            {{ searching ? '查询中…' : '查询' }}
+            {{ searching ? t('weather.searching') : t('weather.search') }}
           </button>
         </form>
         <p v-if="searchError" class="status error">{{ searchError }}</p>
-        <div v-if="cities.length" class="city-list" role="listbox" aria-label="城市列表">
+        <div v-if="cities.length" class="city-list" role="listbox" :aria-label="t('weather.cityList')">
           <button
             v-for="city in cities"
             :key="city.id"
@@ -141,12 +141,12 @@
         </div>
         <div class="picker-footer">
           <p v-if="pendingCity" class="pending-city">
-            将选择：{{ pendingCity.name }}<span v-if="citySubtitle(pendingCity)"> · {{ citySubtitle(pendingCity) }}</span>
+            {{ t('weather.willSelect', { name: pendingCity.name, detail: citySubtitle(pendingCity) ? ` · ${citySubtitle(pendingCity)}` : '' }) }}
           </p>
           <div class="picker-actions">
-            <button class="action-btn" type="button" @click="closeCityPicker">取消</button>
+            <button class="action-btn" type="button" @click="closeCityPicker">{{ t('common.cancel') }}</button>
             <button class="action-btn primary" type="button" :disabled="!pendingCity" @click="confirmCity">
-              确定
+              {{ t('common.confirm') }}
             </button>
           </div>
         </div>
@@ -163,6 +163,7 @@ import { weatherForecast } from '@/composables/useWeatherForecast'
 import { useWeatherSettings } from '@/composables/useWeatherSettings'
 import { WEATHER_FORECAST_CACHE_KEY } from '@/lib/weatherForecastCache'
 import { weatherUnit } from './weather/useWeatherUnits'
+import { qweatherLang, useI18n } from '@/i18n'
 
 /** 北京的 LocationID，用来试拉一次逐小时预报。 */
 const BEIJING_LOCATION_ID = '101010100'
@@ -188,6 +189,9 @@ const cities = ref<CityLocation[]>([])
 const pendingCity = ref<CityLocation | null>(null)
 const cityInput = useTemplateRef<HTMLInputElement>('cityInput')
 
+const { t, locale } = useI18n()
+const consoleLang = computed(() => (locale.value === 'zh-CN' || locale.value === 'zh-TW' ? 'zh' : 'en'))
+
 const canVerify = computed(() => apiHost.value.trim() !== '' && apiKey.value.trim() !== '')
 
 watch([apiHost, apiKey], () => {
@@ -209,7 +213,7 @@ function citySubtitle(city: CityLocation): string {
 function errorText(error: unknown): string {
   if (error instanceof QWeatherError) return error.detail || error.title
   if (error instanceof Error && error.message) return error.message
-  return '请求失败'
+  return t('weather.requestFailed')
 }
 
 async function verifyKey() {
@@ -218,7 +222,7 @@ async function verifyKey() {
   apiHost.value = host
   apiKey.value = key
   if (!host || !key) {
-    verifyError.value = '请填写 API Host 和 API KEY'
+    verifyError.value = t('weather.fillHostAndKey')
     return
   }
 
@@ -229,7 +233,7 @@ async function verifyKey() {
     await client.weather.hourly({
       hours: '24h',
       location: BEIJING_LOCATION_ID,
-      lang: 'zh',
+      lang: qweatherLang(),
     })
     acceptCredential(host, key)
   } catch (error) {
@@ -243,13 +247,13 @@ async function confirmClear() {
   try {
     await ElMessageBox.confirm(
       h('div', { style: 'line-height: 1.6' }, [
-        h('p', { style: 'margin: 0 0 8px' }, '将清除本地保存的 API Host、API KEY，以及已选城市和天气缓存。'),
-        h('p', { style: 'margin: 0' }, '您的API KEY是安全的，清除后将不在本地浏览器有任何保留'),
+        h('p', { style: 'margin: 0 0 8px' }, t('weather.clearConfirm1')),
+        h('p', { style: 'margin: 0' }, t('weather.clearConfirm2')),
       ]),
-      '清除已存储的API信息',
+      t('weather.clearStored'),
       {
-        confirmButtonText: '清除',
-        cancelButtonText: '取消',
+        confirmButtonText: t('weather.clear'),
+        cancelButtonText: t('common.cancel'),
         type: 'warning',
       },
     )
@@ -300,7 +304,7 @@ async function searchCities() {
   const location = cityQuery.value.trim()
   cityQuery.value = location
   if (!location) {
-    searchError.value = '请输入城市'
+    searchError.value = t('weather.enterCityRequired')
     cities.value = []
     return
   }
@@ -311,9 +315,9 @@ async function searchCities() {
   pendingCity.value = null
   try {
     const client = new QWeather({ host: credential.host, key: credential.key })
-    const result = await client.geo.cityLookup({ location, lang: 'zh', number: 10 })
+    const result = await client.geo.cityLookup({ location, lang: qweatherLang(), number: 10 })
     cities.value = result.location ?? []
-    if (!cities.value.length) searchError.value = '没有找到城市'
+    if (!cities.value.length) searchError.value = t('weather.cityNotFound')
   } catch (error) {
     searchError.value = errorText(error)
   } finally {

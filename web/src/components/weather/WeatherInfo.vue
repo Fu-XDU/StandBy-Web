@@ -3,7 +3,7 @@
     <div class="weather-frame">
       <div class="weather-condition">
         <WeatherMark :code="view.code" :tod="view.tod" />
-        <span>{{ view.textZh }}</span>
+        <span>{{ conditionText }}</span>
       </div>
       <p v-if="rangeText" class="weather-range">
         <template v-for="(part, index) in rangeParts" :key="index">
@@ -43,8 +43,8 @@
         </div>
         <div class="precip-axis" />
         <div class="precip-scale">
-          <span>现在</span>
-          <span class="precip-end">2小时</span>
+          <span>{{ t('weather.now') }}</span>
+          <span class="precip-end">{{ t('weather.twoHours') }}</span>
         </div>
       </div>
 
@@ -95,6 +95,7 @@ import { weatherUnit } from './useWeatherUnits'
 import { resolveCornerView, weatherCorner } from './useWeatherCorner'
 import WeatherMark from './WeatherMark.vue'
 import type { WeatherView } from './view'
+import { qweatherConditionText, useI18n } from '@/i18n'
 
 const props = defineProps<{
   view: WeatherView
@@ -103,6 +104,11 @@ const props = defineProps<{
 
 const { selectedCity } = useWeatherSettings()
 const { weatherReady } = useWeatherReady()
+const { t, locale } = useI18n()
+const conditionText = computed(() => {
+  void locale.value
+  return qweatherConditionText(props.view.code)
+})
 
 const clockText = computed(() => {
   const digits = props.digits
@@ -137,11 +143,15 @@ const tempText = computed(() =>
 const tempDigits = computed(() => [...tempText.value])
 
 const rangeText = computed(() => {
-  if (!weatherReady.value) return '最高— 最低—'
+  void locale.value
+  if (!weatherReady.value) return t('weather.highLowEmpty')
   const range = todayRange()
   if (!range) return ''
   const unit = weatherUnit.value
-  return `最高${formatTemperature(range.max, unit)}° 最低${formatTemperature(range.min, unit)}°`
+  return t('weather.highLow', {
+    high: formatTemperature(range.max, unit),
+    low: formatTemperature(range.min, unit),
+  })
 })
 
 const rangeParts = computed(() => splitColons(rangeText.value))
@@ -155,6 +165,7 @@ const symbolUrls = import.meta.glob('./assets/symbols/*.svg', {
 const corner = computed(() => {
   // 分钟数字每分钟变一次，用来让「55分后」跟着走。
   void props.digits
+  void locale.value
   if (!weatherReady.value) return readCorner(null, null, new Date())
   return readCorner(weatherForecast.value, selectedCity.value, new Date(), weatherUnit.value)
 })

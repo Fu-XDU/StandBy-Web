@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { setLocale } from '../../i18n'
 import { rainArrival, readCorner, readDayColumns, readHourColumns, readTwoHourPrecip } from './corner'
 import type { StoredForecastCache } from '../../lib/weatherForecastCache'
+
+setLocale('zh-CN')
 
 const city = { tz: 'Asia/Shanghai', utcOffset: '+08:00' }
 const now = new Date('2026-12-17T01:10:00Z')

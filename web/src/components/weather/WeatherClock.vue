@@ -10,7 +10,7 @@
 
     <div v-if="setupHint" class="weather-setup">
       <p class="weather-setup-card" @mousedown.stop @touchstart.stop>
-        请前往<button type="button" @click="requestOpenSettings">设置</button>{{ setupHint === 'city' ? '选择城市' : '配置天气API' }}，以获取并展示天气信息
+        {{ t('weather.setupPrefix') }}<button type="button" @click="requestOpenSettings">{{ t('common.settings') }}</button>{{ setupHint === 'city' ? t('weather.setupCitySuffix') : t('weather.setupApiSuffix') }}
       </p>
     </div>
 
@@ -45,6 +45,7 @@ import WeatherInfo from './WeatherInfo.vue'
 import { DEFAULT_WEATHER_PARAMS } from './params'
 import { useWeatherPreview } from './useWeatherPreview'
 import { buildWeatherView } from './view'
+import { useI18n } from '@/i18n'
 
 const props = defineProps<{
   digits: string[]
@@ -56,6 +57,7 @@ const props = defineProps<{
 
 const preview = useWeatherPreview()
 const { weatherReady, setupHint } = useWeatherReady()
+const { t } = useI18n()
 
 const displayView = computed(() => {
   if (weatherReady.value) return preview.view

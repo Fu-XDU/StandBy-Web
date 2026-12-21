@@ -39,7 +39,7 @@
       </time>
       <div class="numerical-side">
         <div class="numerical-date-row">
-          <span class="numerical-day" :style="{ color: isNightMode ? 'var(--color-0)' : '#fff' }">{{ dayOfMonth }} </span><span class="numerical-weekday">周{{ weekday }}</span>
+          <span class="numerical-day" :style="{ color: isNightMode ? 'var(--color-0)' : '#fff' }">{{ dayOfMonth }} </span><span class="numerical-weekday">{{ weekday }}</span>
         </div>
         <div v-if="displayedStocks.length > 0" class="numerical-stocks">
           <div
@@ -77,6 +77,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { clockNow } from '@/composables/useTime'
 import { useFloatConfig } from '@/composables/useFloatConfig'
 import { extractStockItems, fetchGlanceMenu, type StockItem } from '@/composables/useGlanceStocks'
+import { tm, useI18n } from '@/i18n'
 
 const props = defineProps<{
   digits: string[]
@@ -85,6 +86,8 @@ const props = defineProps<{
   brightness: number
   isNightMode: boolean
 }>()
+
+const { locale } = useI18n()
 
 type DigitPhase = 'settled' | 'enter' | 'leave'
 
@@ -248,7 +251,10 @@ onBeforeUnmount(() => {
 })
 
 const dayOfMonth = computed(() => now.value.getDate())
-const weekday = computed(() => ['日', '一', '二', '三', '四', '五', '六'][now.value.getDay()])
+const weekday = computed(() => {
+  void locale.value
+  return tm<string[]>('clock.weekdays')[now.value.getDay()]
+})
 
 const viewportWidth = ref(window.innerWidth)
 // 字号是 50vw。拐角圆度约为字号的 1%。取整，避免 Safari 在小数模糊半径处把笔画切开。

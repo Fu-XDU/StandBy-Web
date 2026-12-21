@@ -1,4 +1,5 @@
 import type { SceneKey, TimeOfDay, WeatherParams } from './types'
+import { t, tm } from '../../i18n'
 
 /**
  * 中立默认值：在默认时间（白天 12:00 / 夜晚 00:00）、日出 06:00 日落 18:00、
@@ -85,10 +86,8 @@ export function aqiLevel(aqi: number): 1 | 2 | 3 | 4 | 5 | 6 {
   return 6
 }
 
-export const AQI_LEVEL_LABELS = ['优', '良', '轻度污染', '中度污染', '重度污染', '严重污染'] as const
-
 export function aqiLevelLabel(aqi: number): string {
-  return AQI_LEVEL_LABELS[aqiLevel(aqi) - 1]!
+  return tm<string[]>('dev.aqiLevels')[aqiLevel(aqi) - 1]!
 }
 
 /** AQI → 霾色罩强度 0..1（50 以下为 0；50→100→150→200→300→500 逐级加重） */
@@ -133,26 +132,26 @@ export function moonIlluminationOf(phase: number): number {
   return (1 - Math.cos(2 * Math.PI * p)) / 2
 }
 
-const MOON_PHASE_NAMES: [max: number, name: string][] = [
-  [0.03, '新月'],
-  [0.22, '娥眉月'],
-  [0.28, '上弦月'],
-  [0.47, '盈凸月'],
-  [0.53, '满月'],
-  [0.72, '亏凸月'],
-  [0.78, '下弦月'],
-  [0.97, '残月'],
+const MOON_PHASE_KEYS: [max: number, key: string][] = [
+  [0.03, 'new'],
+  [0.22, 'waxingCrescent'],
+  [0.28, 'firstQuarter'],
+  [0.47, 'waxingGibbous'],
+  [0.53, 'full'],
+  [0.72, 'waningGibbous'],
+  [0.78, 'lastQuarter'],
+  [0.97, 'waningCrescent'],
 ]
 export function moonPhaseName(phase: number): string {
   const p = ((phase % 1) + 1) % 1
-  for (const [max, name] of MOON_PHASE_NAMES) if (p < max) return name
-  return '新月'
+  for (const [max, key] of MOON_PHASE_KEYS) if (p < max) return t(`dev.moonPhases.${key}`)
+  return t('dev.moonPhases.new')
 }
 
-const WIND_DIRS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
 export function windDirLabel(wind360: number): string {
   const i = Math.round(((((wind360 % 360) + 360) % 360) / 45)) % 8
-  return `${WIND_DIRS[i]}风`
+  const dir = tm<string[]>('dev.windDirs')[i]
+  return t('dev.windFrom', { dir })
 }
 
 /** 小时数 → HH:MM */
