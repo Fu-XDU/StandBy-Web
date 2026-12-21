@@ -33,7 +33,6 @@
               :max="100"
               :show-tooltip="false"
               class="brightness-slider"
-              @input="resetAutoClose"
           />
         </div>
         <button
@@ -98,8 +97,6 @@
           class="stock-panel-select"
           :loading="isLoadingStocks"
           clearable
-          @change="resetAutoClose"
-          @visible-change="onSelectVisibleChange"
         >
           <el-option
             v-for="item in stockOptionsWithSelected"
@@ -178,7 +175,7 @@ const props = defineProps<{
   styleId?: string
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   close: []
   'open-settings': []
 }>()
@@ -199,12 +196,10 @@ const cornerOptions = computed(() => {
 
 const selectCorner = (id: WeatherCornerMode) => {
   weatherCorner.value = id
-  emit('close')
 }
 
 const contentVisible = ref(false)
 const isFullscreen = ref(isFullscreenActive())
-let autoCloseTimer: number | undefined
 let stopFullscreenListen: (() => void) | undefined
 let lastFullscreenTapAt = 0
 
@@ -212,8 +207,6 @@ let lastFullscreenTapAt = 0
 const availableStockOptions = ref<StockItem[]>([])
 const isLoadingStocks = ref(false)
 const stockLoadError = ref<string | null>(null)
-let isSelectDropdownOpen = false
-
 const stockOptionsWithSelected = computed(() => {
   const map = new Map<string, StockItem>()
   for (const opt of availableStockOptions.value) {
@@ -247,24 +240,6 @@ const loadStockOptions = async () => {
   }
 }
 
-const onSelectVisibleChange = (visible: boolean) => {
-  isSelectDropdownOpen = visible
-  if (visible) {
-    if (autoCloseTimer !== undefined) {
-      clearTimeout(autoCloseTimer)
-      autoCloseTimer = undefined
-    }
-  } else {
-    resetAutoClose()
-  }
-}
-
-const resetAutoClose = () => {
-  if (isSelectDropdownOpen) return
-  if (autoCloseTimer !== undefined) clearTimeout(autoCloseTimer)
-  autoCloseTimer = window.setTimeout(() => emit('close'), 5000)
-}
-
 const syncFullscreenState = () => {
   isFullscreen.value = isFullscreenActive()
 }
@@ -281,8 +256,6 @@ const showHomeScreenGuide = async () => {
 }
 
 const toggleFullscreen = async () => {
-  resetAutoClose()
-
   if (isStandaloneDisplay()) {
     ElMessage.success(t('panel.alreadyFullscreen'))
     syncFullscreenState()
@@ -321,12 +294,10 @@ onMounted(() => {
   requestAnimationFrame(() => {
     contentVisible.value = true
   })
-  resetAutoClose()
   stopFullscreenListen = onFullscreenChange(syncFullscreenState)
 })
 
 onBeforeUnmount(() => {
-  if (autoCloseTimer !== undefined) clearTimeout(autoCloseTimer)
   stopFullscreenListen?.()
 })
 
@@ -339,7 +310,6 @@ const brightnessPercent = computed({
 
 const selectColor = (index: number) => {
   selectedColorIndex.value = index
-  resetAutoClose()
 }
 </script>
 
@@ -559,6 +529,8 @@ const selectColor = (index: number) => {
 }
 
 .color-row-wrap {
+  --color-dot-size: clamp(22px, 3vw, 40px);
+  --color-row-size: calc(var(--color-dot-size) + 26px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -604,6 +576,17 @@ const selectColor = (index: number) => {
   padding: 0;
 }
 
+.color-row-wrap .fullscreen-btn {
+  width: var(--color-row-size);
+  height: var(--color-row-size);
+  box-sizing: border-box;
+}
+
+.color-row-wrap .fullscreen-btn svg {
+  width: 40%;
+  height: 40%;
+}
+
 .color-dot-wrapper {
   display: flex;
   align-items: center;
@@ -619,8 +602,8 @@ const selectColor = (index: number) => {
 }
 
 .color-dot {
-  width: max(28px, 5.5vw);
-  height: max(28px, 5.5vw);
+  width: var(--color-dot-size);
+  height: var(--color-dot-size);
   border-radius: 50%;
   cursor: pointer;
   box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.12);
