@@ -67,14 +67,16 @@ export function forecastRefreshDelay(
   now: number,
   date: string,
   pending?: {
+    kinds?: Iterable<ForecastKind>
     blocked?: Iterable<ForecastKind>
     retryAt?: Partial<Record<ForecastKind, number>>
   },
 ): number | null {
+  const kinds = pending?.kinds ? Array.from(pending.kinds) : FORECAST_KINDS
   const blocked = new Set(pending?.blocked ?? [])
   let soonest = Infinity
   let tracked = false
-  for (const kind of FORECAST_KINDS) {
+  for (const kind of kinds) {
     if (blocked.has(kind)) continue
     tracked = true
     const entry = cache?.[kind]

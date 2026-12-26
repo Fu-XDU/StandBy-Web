@@ -78,6 +78,71 @@
         </div>
       </div>
 
+      <!-- 数字时钟专属：右侧天气信息双位置配置 -->
+      <div v-if="styleId === 'numerical'" class="numerical-weather-panel">
+        <div class="numerical-weather-header">
+          <span class="corner-panel-title">{{ t('panel.weatherInfo') }}</span>
+          <button
+            v-if="!credentialReady"
+            type="button"
+            class="weather-setup-link"
+            @pointerdown.stop
+            @click="$emit('open-settings')"
+          >
+            {{ t('panel.weatherVerifyHint') }}
+          </button>
+          <button
+            v-else-if="!selectedCity"
+            type="button"
+            class="weather-setup-link"
+            @pointerdown.stop
+            @click="$emit('open-settings')"
+          >
+            {{ t('panel.weatherCityHint') }}
+          </button>
+        </div>
+        <div class="numerical-weather-slot-row">
+          <span class="numerical-slot-label">{{ t('panel.weatherSlotTop') }}</span>
+          <div class="numerical-slot-options">
+            <button
+              v-for="option in numericalWeatherOptions"
+              :key="'top-' + option.id"
+              type="button"
+              class="numerical-slot-option"
+              :class="{
+                on: credentialReady && numericalWeatherTop === option.id,
+                locked: !credentialReady,
+              }"
+              :disabled="!credentialReady"
+              @pointerdown.stop
+              @click="selectNumericalWeather('top', option.id)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+        <div class="numerical-weather-slot-row">
+          <span class="numerical-slot-label">{{ t('panel.weatherSlotBottom') }}</span>
+          <div class="numerical-slot-options">
+            <button
+              v-for="option in numericalWeatherOptions"
+              :key="'bottom-' + option.id"
+              type="button"
+              class="numerical-slot-option"
+              :class="{
+                on: credentialReady && numericalWeatherBottom === option.id,
+                locked: !credentialReady,
+              }"
+              :disabled="!credentialReady"
+              @pointerdown.stop
+              @click="selectNumericalWeather('bottom', option.id)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- 数字时钟专属：长按选择股票行情 -->
       <div v-if="styleId === 'numerical'" class="stock-panel-box">
         <div class="stock-panel-top">
@@ -158,7 +223,10 @@ import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import {clampOpacity} from '@/config/floatConfig'
 import {useFloatConfig} from '@/composables/useFloatConfig'
+import {useWeatherSettings} from '@/composables/useWeatherSettings'
 import {weatherCorner, type WeatherCornerMode} from '@/components/weather/useWeatherCorner'
+import {NUMERICAL_WEATHER_SLOTS, type NumericalWeatherSlot} from '@/components/weather/numericalWeather'
+import {numericalWeatherBottom, numericalWeatherTop} from '@/components/weather/useNumericalWeather'
 import {extractStockItems, fetchGlanceMenu, type StockItem} from '@/composables/useGlanceStocks'
 import {
   exitAppFullscreen,
@@ -181,7 +249,22 @@ defineEmits<{
 }>()
 
 const {selectedColorIndex, brightness, numericalStocks} = useFloatConfig()
+const {credentialReady, selectedCity} = useWeatherSettings()
 const {t, locale} = useI18n()
+
+const numericalWeatherOptions = computed(() => {
+  void locale.value
+  return NUMERICAL_WEATHER_SLOTS.map((id) => ({
+    id,
+    label: t(`panel.weatherSlots.${id}`),
+  }))
+})
+
+const selectNumericalWeather = (position: 'top' | 'bottom', id: NumericalWeatherSlot) => {
+  if (!credentialReady.value) return
+  if (position === 'top') numericalWeatherTop.value = id
+  else numericalWeatherBottom.value = id
+}
 
 const cornerOptions = computed(() => {
   void locale.value
@@ -340,16 +423,24 @@ const selectColor = (index: number) => {
 
 .panel-content {
   position: absolute;
-  bottom: 12%;
+  bottom: 8%;
   left: 50%;
   transform: translateX(-50%) translateY(16px);
   opacity: 0;
   transition: opacity 0.3s ease, transform 0.3s ease;
   width: min(88vw, 480px);
+  max-height: 84vh;
+  max-height: 84dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.panel-content::-webkit-scrollbar {
+  display: none;
 }
 
 .panel-content.visible {
@@ -447,6 +538,82 @@ const selectColor = (index: number) => {
 .corner-option.on {
   background: rgba(255, 255, 255, 0.92);
   color: #111;
+}
+
+.numerical-weather-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  background: rgba(30, 30, 30, 0.80);
+  border-radius: 20px;
+  padding: 10px 14px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-sizing: border-box;
+}
+
+.numerical-weather-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weather-setup-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: #8ecbff;
+  font-size: 12px;
+  line-height: 1.2;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.numerical-weather-slot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.numerical-slot-label {
+  flex-shrink: 0;
+  min-width: 2.6em;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.numerical-slot-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.numerical-slot-option {
+  border: 0;
+  border-radius: 10px;
+  padding: 5px 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.numerical-slot-option.on {
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+}
+
+.numerical-slot-option.locked,
+.numerical-slot-option:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .stock-panel-box {

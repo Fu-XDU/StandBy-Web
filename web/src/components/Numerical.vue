@@ -41,6 +41,14 @@
         <div class="numerical-date-row">
           <span class="numerical-day" :style="{ color: isNightMode ? 'var(--color-0)' : '#fff' }">{{ dayOfMonth }} </span><span class="numerical-weekday">{{ weekday }}</span>
         </div>
+        <div
+          v-if="topWeatherItem"
+          class="numerical-weather-item numerical-weather-top"
+          :class="{ 'night-mode': isNightMode }"
+        >
+          <span class="numerical-weather-icon" :style="iconMaskStyle(topWeatherItem.icon)" aria-hidden="true" />
+          <span class="numerical-weather-text">{{ topWeatherItem.text }}</span>
+        </div>
         <div v-if="displayedStocks.length > 0" class="numerical-stocks">
           <div
             v-for="item in displayedStocks"
@@ -51,6 +59,14 @@
             <span class="stock-name">{{ item.name }}</span>
             <span class="stock-price">{{ item.price }}</span>
           </div>
+        </div>
+        <div
+          v-if="bottomWeatherItem"
+          class="numerical-weather-item numerical-weather-bottom"
+          :class="{ 'night-mode': isNightMode }"
+        >
+          <span class="numerical-weather-icon" :style="iconMaskStyle(bottomWeatherItem.icon)" aria-hidden="true" />
+          <span class="numerical-weather-text">{{ bottomWeatherItem.text }}</span>
         </div>
       </div>
     </div>
@@ -77,6 +93,15 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { clockNow } from '@/composables/useTime'
 import { useFloatConfig } from '@/composables/useFloatConfig'
 import { extractStockItems, fetchGlanceMenu, type StockItem } from '@/composables/useGlanceStocks'
+import { useWeatherDemand, weatherForecast } from '@/composables/useWeatherForecast'
+import { useWeatherSettings } from '@/composables/useWeatherSettings'
+import {
+  forecastKindsForNumericalSlots,
+  readNumericalWeatherItem,
+} from '@/components/weather/numericalWeather'
+import { weatherSymbolUrl } from '@/components/weather/symbols'
+import { numericalWeatherBottom, numericalWeatherTop } from '@/components/weather/useNumericalWeather'
+import { weatherUnit } from '@/components/weather/useWeatherUnits'
 import { tm, useI18n } from '@/i18n'
 
 const props = defineProps<{
@@ -150,7 +175,54 @@ const onDigitAnimationEnd = (index: number, id: number, event: AnimationEvent) =
   }
 }
 
-const { numericalStocks } = useFloatConfig()
+const { clockStyle, numericalStocks } = useFloatConfig()
+const { credentialReady, selectedCity } = useWeatherSettings()
+
+// 仅在数字表盘激活时，按当前配置的两个插槽最小化拉取对应天气数据。
+useWeatherDemand(() => {
+  if (clockStyle.value !== 'numerical') return []
+  return forecastKindsForNumericalSlots([numericalWeatherTop.value, numericalWeatherBottom.value])
+})
+
+const activeWeatherCache = computed(() => {
+  if (!credentialReady.value || !selectedCity.value) return null
+  const cache = weatherForecast.value
+  return cache && cache.cityId === selectedCity.value.id ? cache : null
+})
+
+const topWeatherItem = computed(() => {
+  void props.digits
+  void locale.value
+  if (!credentialReady.value) return null
+  return readNumericalWeatherItem(
+    numericalWeatherTop.value,
+    activeWeatherCache.value,
+    selectedCity.value,
+    new Date(),
+    weatherUnit.value,
+  )
+})
+
+const bottomWeatherItem = computed(() => {
+  void props.digits
+  void locale.value
+  if (!credentialReady.value) return null
+  return readNumericalWeatherItem(
+    numericalWeatherBottom.value,
+    activeWeatherCache.value,
+    selectedCity.value,
+    new Date(),
+    weatherUnit.value,
+  )
+})
+
+const iconMaskStyle = (icon: string) => {
+  const url = weatherSymbolUrl(icon)
+  return {
+    WebkitMaskImage: `url("${url}")`,
+    maskImage: `url("${url}")`,
+  }
+}
 
 const now = ref(clockNow())
 let dateTimer: number | undefined
@@ -284,7 +356,7 @@ const onResize = () => {
 /* 内部保持时间 + 右侧信息排布 */
 .numerical-inner {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: center;
   max-width: 100vw;
   padding: 0 4vw;
@@ -426,6 +498,7 @@ const onResize = () => {
   align-items: flex-start;
   margin-left: 4vw;
   padding-top: 4.45vw;
+  padding-bottom: 4.45vw;
   width: 26vw;
   max-width: 26vw;
   box-sizing: border-box;
@@ -443,6 +516,18 @@ const onResize = () => {
   .numerical-side {
     padding-top: calc(min(50vw, 78vh) * 0.089);
     padding-top: calc(min(50vw, 78dvh) * 0.089);
+    padding-bottom: calc(min(50vw, 78vh) * 0.089);
+    padding-bottom: calc(min(50vw, 78dvh) * 0.089);
+  }
+
+  .numerical-weather-item {
+    font-size: min(3.6vw, 5.6vh);
+    font-size: min(3.6vw, 5.6dvh);
+  }
+
+  .stock-row {
+    font-size: min(3vw, 4.6vh);
+    font-size: min(3vw, 4.6dvh);
   }
 }
 
@@ -451,6 +536,7 @@ const onResize = () => {
   flex-direction: row;
   align-items: baseline;
   white-space: nowrap;
+  line-height: 1;
 }
 
 .numerical-day {
@@ -464,11 +550,57 @@ const onResize = () => {
   color: var(--color-0);
 }
 
+.numerical-weather-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65vw;
+  max-width: 100%;
+  color: #fff;
+  font-family: 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  font-size: 3.6vw;
+  font-weight: 500;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.numerical-weather-item.night-mode {
+  color: var(--color-0);
+}
+
+.numerical-weather-top {
+  margin-top: 0.3vw;
+}
+
+.numerical-weather-bottom {
+  margin-top: auto;
+}
+
+.numerical-weather-icon {
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.numerical-weather-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .numerical-stocks {
   display: flex;
   flex-direction: column;
-  gap: 0.8vw;
-  margin-top: 1.8vw;
+  gap: 1vw;
+  margin-top: 2vw;
   width: 100%;
   box-sizing: border-box;
 }
@@ -481,8 +613,8 @@ const onResize = () => {
   width: 100%;
   gap: 1.2vw;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-  font-size: 2.6vw;
-  line-height: 1.25;
+  font-size: 3vw;
+  line-height: 1.28;
 }
 
 .stock-name {

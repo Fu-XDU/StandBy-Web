@@ -36,13 +36,17 @@ export const weatherNightModeColors = ['rgb(148,4,7)', 'rgb(111,26,23)']
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useFloatConfig } from '@/composables/useFloatConfig'
 import { requestOpenSettings } from '@/composables/useSettingsOpener'
+import { useWeatherDemand } from '@/composables/useWeatherForecast'
 import { useWeatherReady } from '@/composables/useWeatherReady'
+import type { ForecastKind } from '@/lib/weatherForecastCache'
 import { showWeatherDevPanel } from './devPanel'
 import WeatherBackground from './WeatherBackground.vue'
 import WeatherDevPanel from './WeatherDevPanel.vue'
 import WeatherInfo from './WeatherInfo.vue'
 import { DEFAULT_WEATHER_PARAMS } from './params'
+import { weatherCorner } from './useWeatherCorner'
 import { useWeatherPreview } from './useWeatherPreview'
 import { buildWeatherView } from './view'
 import { useI18n } from '@/i18n'
@@ -55,9 +59,20 @@ const props = defineProps<{
   isNightMode: boolean
 }>()
 
+const { clockStyle } = useFloatConfig()
 const preview = useWeatherPreview()
 const { weatherReady, setupHint } = useWeatherReady()
 const { t } = useI18n()
+
+// 仅在天气表盘处于当前激活样式时按需拉取所需预报；右下角不需要分钟降水时不拉 minutely。
+useWeatherDemand(() => {
+  if (clockStyle.value !== 'weather') return []
+  const kinds: ForecastKind[] = ['hourly', 'daily', 'air', 'sun', 'moon']
+  if (weatherCorner.value === 'today' || weatherCorner.value === 'hourly' || weatherCorner.value === 'suggest') {
+    kinds.push('minutely')
+  }
+  return kinds
+})
 
 const displayView = computed(() => {
   if (weatherReady.value) return preview.view
