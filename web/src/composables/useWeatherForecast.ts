@@ -1,4 +1,4 @@
-import { shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { QWeather, QWeatherError, type CityLocation } from '@/lib/qweather'
 import { coordinate } from '@/lib/qweather/common'
 import {
@@ -26,6 +26,37 @@ const { credentialReady, selectedCity, readStoredCredential } = useWeatherSettin
 /** 当前城市的缓存。城市对不上时是 null，磁盘上仍保留上一份，直到新结果写入。 */
 export const weatherForecast = shallowRef<StoredForecastCache | null>(null)
 
+const demandSources = new Map<symbol, MaybeRefOrGetter<readonly ForecastKind[]>>()
+const demandVersion = ref(0)
+
+/** 当前所有激活视图实际需要的预报种类集合（去重且保序）。 */
+export const activeForecastKinds = computed<ForecastKind[]>(() => {
+  void demandVersion.value
+  const needed = new Set<ForecastKind>()
+  for (const source of demandSources.values()) {
+    for (const kind of toValue(source)) {
+      needed.add(kind)
+    }
+  }
+  return FORECAST_KINDS.filter((kind) => needed.has(kind))
+})
+
+const activeKindsKey = computed(() => activeForecastKinds.value.join(','))
+
+/**
+ * 声明当前组件需要的天气预报数据种类。
+ * 只有至少被一个激活视图需要的种类才会被拉取与定时刷新；组件销毁时自动注销。
+ */
+export function useWeatherDemand(kinds: MaybeRefOrGetter<readonly ForecastKind[]>) {
+  const token = Symbol('weather-demand')
+  demandSources.set(token, kinds)
+  demandVersion.value += 1
+  onScopeDispose(() => {
+    demandSources.delete(token)
+    demandVersion.value += 1
+  })
+}
+
 let started = false
 let generation = 0
 let timer = 0
@@ -36,7 +67,7 @@ const retryAt = new Map<ForecastKind, number>()
 export function startWeatherForecast() {
   if (started) return
   started = true
-  watch([credentialReady, selectedCity, locale], () => {
+  watch([credentialReady, selectedCity, locale, activeKindsKey], () => {
     window.clearTimeout(timer)
     void refresh()
   }, { immediate: true })
@@ -63,7 +94,11 @@ async function refresh() {
   const date = cityLocalDate(city, new Date(now))
   let cache = cacheFor(city.id)
   weatherForecast.value = cache
-  const due = FORECAST_KINDS.filter((kind) => shouldFetch(cache, kind, now, date))
+
+  const needed = activeForecastKinds.value
+  if (!needed.length) return
+
+  const due = needed.filter((kind) => shouldFetch(cache, kind, now, date))
   if (due.length) {
     const client = new QWeather({ host: credential.host, key: credential.key })
     await Promise.all(due.map(async (kind) => {
@@ -85,6 +120,7 @@ async function refresh() {
 
   if (gen !== generation || selectedCity.value?.id !== city.id || !credentialReady.value) return
   const delay = forecastRefreshDelay(cache, Date.now(), cityLocalDate(city), {
+    kinds: needed,
     blocked,
     retryAt: Object.fromEntries(retryAt),
   })

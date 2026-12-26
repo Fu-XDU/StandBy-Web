@@ -76,4 +76,33 @@ assert.equal(
   null,
 )
 
+// 按需拉取：只关心 kinds 里的项，未请求的项不触发刷新
+assert.equal(forecastRefreshDelay(null, now, '20261216', { kinds: [] }), null)
+assert.equal(
+  forecastRefreshDelay(
+    {
+      v: 1,
+      cityId: '101010100',
+      hourly: { fetchedAt: now - 10 * 60_000, data: {} },
+    },
+    now,
+    '20261216',
+    { kinds: ['hourly'] },
+  ),
+  FORECAST_TTL_MS.hourly - 10 * 60_000,
+)
+assert.equal(
+  forecastRefreshDelay(
+    {
+      v: 1,
+      cityId: '101010100',
+      hourly: { fetchedAt: now, data: {} },
+    },
+    now,
+    '20261216',
+    { kinds: ['hourly', 'air'] },
+  ),
+  0,
+)
+
 console.log('weather forecast cache ok')

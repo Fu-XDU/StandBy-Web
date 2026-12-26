@@ -93,6 +93,7 @@ import { readCorner } from './corner'
 import { formatTemperature } from './units'
 import { weatherUnit } from './useWeatherUnits'
 import { resolveCornerView, weatherCorner } from './useWeatherCorner'
+import { weatherSymbolUrl } from './symbols'
 import WeatherMark from './WeatherMark.vue'
 import type { WeatherView } from './view'
 import { qweatherConditionText, useI18n } from '@/i18n'
@@ -156,12 +157,6 @@ const rangeText = computed(() => {
 
 const rangeParts = computed(() => splitColons(rangeText.value))
 
-const symbolUrls = import.meta.glob('./assets/symbols/*.svg', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>
-
 const corner = computed(() => {
   // 分钟数字每分钟变一次，用来让「55分后」跟着走。
   void props.digits
@@ -201,7 +196,7 @@ const precipBars = computed(() => {
 })
 
 function symbolUrl(name: string): string {
-  return symbolUrls[`./assets/symbols/${name}.svg`] ?? ''
+  return weatherSymbolUrl(name)
 }
 
 function splitColons(text: string): string[] {
